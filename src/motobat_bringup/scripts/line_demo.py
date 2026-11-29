@@ -268,8 +268,10 @@ class Demo(Node):
         return self.now_s() - t0, res.result().result.error_code
 
 
-def build(stage_plan, views, home, start):
-    """(joint points with times, capture windows) for one stage: start -> home, then the plan."""
+def build(stage_plan, views, home, start, snap_dwell=SNAP_DWELL):
+    """(joint points with times, capture windows) for one stage: start -> home, then the plan.
+    snap_dwell: seconds held at a snapshot pose; None = the plan's own capture time per view (the
+    line, motobat_coordination station_server.py; Gazebo keeps SNAP_DWELL for its 5 Hz camera)."""
     pts, wins, t = [], [], 0.0
     vmax = np.radians([130, 130, 180, 180, 250, 250]) * 0.3      # 30 % for the unplanned first move (A)
     d = np.abs(np.subtract(home, start))
@@ -288,8 +290,9 @@ def build(stage_plan, views, home, start):
         path = stage_plan['paths'][vid]
         v = views[vid]
         if len(path) == 1:                  # snapshot: hold still for the camera
-            wins.append((t, t + SNAP_DWELL, 'snapshot'))
-            t += SNAP_DWELL
+            dwell = v['capture_s'] if snap_dwell is None else snap_dwell
+            wins.append((t, t + dwell, 'snapshot'))
+            t += dwell
             pts.append((path[0], t))
         else:                               # sweep: constant sensor speed along the path
             dt = v['capture_s'] / (len(path) - 1)

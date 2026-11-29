@@ -18,6 +18,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/DefectReport.msg"
   "msg/LineDecision.msg"
   "action/CorrectionCmd.action"
+  "action/StationJob.action"
   DEPENDENCIES std_msgs geometry_msgs sensor_msgs action_msgs
 )
 

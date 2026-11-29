@@ -23,13 +23,11 @@ openings; for collision it is its top layer only (101.5 - 102 mm, above the term
 collision. Cycle times use the assumed accelerations (joint_limits, A) and leave out vacuum time.
 """
 import argparse
-import math
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_share_directory
 
@@ -89,56 +87,8 @@ def main():
     ok = n.state_valid(home)
     print(f'{st.upper()}: GP4 base at x {x0:.3f}, {d:.3f} m off the line; home {"valid" if ok else "IN COLLISION"}; '
           f'module as it arrives: {len(scene)} boxes')
-    up = P.LC.ASSUMED['approach']
-    above = lambda p: (p[0], p[1], p[2] + up)  # noqa: E731
-    total, ompl, placed = 0.0, 0, []
-    for name, (tx, ty, tz), _, part, _ in P.LC.tasks(cfg['layout']):
-        size = COLLISION_SIZE.get(part, P.LC.PARTS[part])
-        mx, my, mz = P.LC.ASSUMED['magazine'][part]
-        pick = (x0 + mx, -d + my, top + mz)
-        place = (x0 + tx, ty, top + tz)
-
-        def yaw_for(p, preferred=math.pi):
-            seed = n.joints()
-            for yaw in (preferred, preferred - math.pi):
-                if n.solve(above(p), [yaw], seed)[0] is not None and n.solve(p, [yaw], seed)[0] is not None:
-                    return yaw
-            return None
-        pick_yaw, place_yaw = yaw_for(pick), yaw_for(place)
-        if pick_yaw is None or place_yaw is None:
-            print(f'  {name}: no collision-free IK at its {"pick" if pick_yaw is None else "place"}  FAIL')
-            ok = False
-            continue
-        steps = [('PTP to pick_above', above(pick), pick_yaw, 'PTP', None),
-                 ('LIN to pick', pick, pick_yaw, 'LIN', None),
-                 ('LIN up with part', above(pick), pick_yaw, 'LIN', 'attach'),
-                 ('PTP to place_above', above(place), place_yaw, 'PTP', None),
-                 ('LIN to place', place, place_yaw, 'LIN', None),
-                 ('LIN up, part left', above(place), place_yaw, 'LIN', 'detach')]
-        part_s = 0.0
-        print(f'  {name} (pick yaw {math.degrees(pick_yaw):.0f}, place yaw {math.degrees(place_yaw):.0f}):')
-        for label, p, yaw, planner, action in steps:
-            if action == 'attach':
-                n.apply(attach=n.attached(name, size))
-            if action == 'detach':
-                n.apply(detach=name)
-                n.apply(world=[P.placed_box(name, size, place)])
-                placed.append(name)
-            good, dur, err, bad = n.go(p, yaw, planner)
-            how = planner
-            if not good and planner == 'PTP':
-                good, dur, err, bad = n.go(p, yaw, 'RRTConnectkConfigDefault', pipeline='ompl')
-                how, ompl = 'OMPL', ompl + 1
-            part_s += dur
-            ok &= good
-            print(f'    {label:20s} {how:4s} {dur:5.2f} s  end {err:6.3f} mm / {n.rot_err:.3f} deg  '
-                  f'{bad} invalid planned states  {"ok" if good else "FAIL"}')
-        good, dur, jerr = n.go_joints(home)
-        part_s += dur
-        ok &= good
-        print(f'    {"PTP home":20s} PTP  {dur:5.2f} s  end {math.degrees(jerr):.3f} deg  {"ok" if good else "FAIL"}')
-        print(f'    {name}: {part_s:.2f} s of motion, home to home')
-        total += part_s
+    ok_parts, total, ompl, placed, _ = P.run_parts(n, cfg['layout'], x0, d, top, home, COLLISION_SIZE)
+    ok &= ok_parts
     print(f'{st.upper()}: {total:.2f} s of motion for the station\'s parts (accelerations A, no vacuum time); '
           f'{ompl} move(s) planned round an obstacle')
     n.apply(remove=[o.id for o in scene] + placed)

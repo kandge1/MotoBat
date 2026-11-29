@@ -4,20 +4,23 @@
   motobat_description plus its ros2_control block.
 
   sim:=mock (default, demo.launch.py) or sim:=gazebo (task 2.2; with the wrist sensors, 2.6).
+  station:=s3 (default: Phase 2's single inspector) or s3a|s3b|s3c (the line's three cells;
+  launch/inspector_config.py writes the matching prefixed SRDF, limits and controller files).
 -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="motobat_inspector">
   <xacro:arg name="initial_positions_file" default="$(find motobat_hc10dt_moveit_config)/config/initial_positions.yaml"/>
   <xacro:arg name="sim" default="mock"/>
+  <xacro:arg name="station" default="s3"/>
 
   <xacro:include filename="$(find motobat_description)/urdf/inspector_station.urdf.xacro"/>
   <xacro:include filename="$(find motobat_hc10dt_moveit_config)/config/motobat_inspector.ros2_control.xacro"/>
 
-  <xacro:motobat_inspector_ros2_control name="InspectorSystem" prefix="s3_"
+  <xacro:motobat_inspector_ros2_control name="InspectorSystem" prefix="$(arg station)_"
       initial_positions_file="$(arg initial_positions_file)" sim="$(arg sim)"/>
 
   <!-- Gazebo only (task 2.6): depth camera and laser-line stand-ins on the flange frames. -->
   <xacro:if value="${'$(arg sim)' == 'gazebo'}">
     <xacro:include filename="$(find motobat_description)/urdf/inspector_sensors.gazebo.xacro"/>
-    <xacro:inspector_sensors_gazebo prefix="s3_"/>
+    <xacro:inspector_sensors_gazebo prefix="$(arg station)_"/>
   </xacro:if>
 </robot>

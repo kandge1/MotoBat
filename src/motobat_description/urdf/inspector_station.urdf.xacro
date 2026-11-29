@@ -1,20 +1,37 @@
 <?xml version="1.0"?>
 <!--
-  Station 3, Inspector, on its own: the HC10DT at its line pose in `world`.
+  An inspection cell on its own: the HC10DT at its line pose in `world`.
 
-  This is the robot that motobat_hc10dt_moveit_config plans for. Frames match
-  motobat_line.urdf.xacro exactly (same prefix, same mount), so a plan made
-  here is valid in the full line.
+  station:=s3 (default)   prefix s3_, the S3a pose, the robot alone: what Phase 2 planned and
+                          measured with (tasks 2.1-2.9; Gazebo, the view plans). Unchanged.
+  station:=s3a|s3b|s3c    prefix s3a_ / s3b_ / s3c_ at that cell's pallet stop, with the equipment
+                          the arm could touch: its own overhead frame (posts, beam, drop column) and
+                          the conveyor (refine pass, 29 Nov). Link names and poses match
+                          motobat_line.urdf.xacro exactly, so the three cells drop into the line's
+                          one TF tree (motobat_bringup line.launch.py).
 
-      xacro inspector_station.urdf.xacro > /tmp/inspector.urdf
+  motobat_hc10dt_moveit_config loads this through config/motobat_inspector.urdf.xacro.
+
+      xacro inspector_station.urdf.xacro station:=s3b > /tmp/s3b.urdf
 -->
 <robot name="motobat_inspector" xmlns:xacro="http://ros.org/wiki/xacro">
 
+  <xacro:arg name="station" default="s3"/>
+  <xacro:property name="station" value="$(arg station)"/>
+
   <xacro:include filename="$(find motobat_description)/urdf/line_layout.xacro"/>
   <xacro:include filename="$(find motobat_description)/urdf/inspector_station.xacro"/>
+  <xacro:include filename="$(find motobat_description)/urdf/line_fixtures.xacro"/>
+
+  <xacro:property name="datum" value="${dict(s3=s3_datum_x, s3a=s3a_datum_x, s3b=s3b_datum_x, s3c=s3c_datum_x)[station]}"/>
 
   <link name="world"/>
 
-  <xacro:motobat_inspector_station prefix="s3_"/>
+  <xacro:motobat_inspector_station prefix="${station}_" datum_x="${datum}"/>
+
+  <xacro:unless value="${station == 's3'}">
+    <xacro:conveyor_fixture/>
+    <xacro:inspector_frame tag="${station}" x="${datum}"/>
+  </xacro:unless>
 
 </robot>

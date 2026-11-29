@@ -16,6 +16,13 @@
   <exec_depend>rclpy</exec_depend>
   <exec_depend>motobat_interfaces</exec_depend>
   <exec_depend>motobat_gp7_moveit_config</exec_depend>
+  <exec_depend>motobat_gp4_moveit_config</exec_depend>
+  <exec_depend>motobat_gp25_moveit_config</exec_depend>
+  <exec_depend>motobat_bringup</exec_depend>
+  <exec_depend>control_msgs</exec_depend>
+  <exec_depend>controller_manager_msgs</exec_depend>
+  <exec_depend>tf2_ros_py</exec_depend>
+  <exec_depend>urdf_parser_py</exec_depend>
   <exec_depend>moveit_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>

@@ -1,0 +1,19 @@
+# One station's job on the module on its pallet stop (refine pass, 29 Nov; line_cycle.py).
+# Sent by the line controller when a pallet has arrived and stopped; the result comes back when
+# the arm is home again, clear of the pallet's path, so the pallet may be released.
+
+# --- goal
+string module_id
+string stage                 # what the module is at (pre_busbar | pre_weld | post_weld); inspection cells use it
+---
+# --- result
+bool ok
+float64 motion_s             # executed trajectory time (machine time)
+float64 process_s            # time the arm holds still on purpose: capture, weld scanning (machine time)
+float64 wall_s               # wall time the job took in simulation (includes planning)
+uint32 moves                 # planned and executed moves
+uint32 fallbacks             # straight joint moves blocked and re-planned round an obstacle (OMPL)
+string message
+---
+# --- feedback
+string phase

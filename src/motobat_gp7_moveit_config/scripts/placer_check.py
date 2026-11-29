@@ -85,24 +85,27 @@ def placed_box(name, size, place):
 
 class Check(Node):
     """MoveIt helpers for one station's arm. Defaults are the GP7's; other stations pass their
-    group, tip, joints and gripper links (motobat_gp4_moveit_config/scripts/gp4_check.py)."""
+    group, tip, joints and gripper links (motobat_gp4_moveit_config/scripts/gp4_check.py).
+    ns: the station's namespace when the whole line runs in one graph (motobat_bringup
+    line.launch.py: '/s4a/move_action', ...); '' for a station's own demo launch."""
 
-    def __init__(self, group=GROUP, tip=TIP, joints=JOINTS, touch=None, name='placer_check'):
+    def __init__(self, group=GROUP, tip=TIP, joints=JOINTS, touch=None, name='placer_check', ns=''):
         super().__init__(name)
         self.group, self.tip, self.jnames = group, tip, list(joints)
         self.touch = list(touch) if touch is not None else list(TOUCH)
+        self.ns = f'/{ns.strip("/")}' if ns.strip('/') else ''
         self.js = None
-        self.create_subscription(JointState, '/joint_states', lambda m: setattr(self, 'js', m), 10)
-        self.move = ActionClient(self, MoveGroup, '/move_action')
-        self.ik = self.create_client(GetPositionIK, '/compute_ik')
-        self.fk = self.create_client(GetPositionFK, '/compute_fk')
-        self.valid = self.create_client(GetStateValidity, '/check_state_validity')
-        self.scene = self.create_client(ApplyPlanningScene, '/apply_planning_scene')
+        self.create_subscription(JointState, f'{self.ns}/joint_states', lambda m: setattr(self, 'js', m), 10)
+        self.move = ActionClient(self, MoveGroup, f'{self.ns}/move_action')
+        self.ik = self.create_client(GetPositionIK, f'{self.ns}/compute_ik')
+        self.fk = self.create_client(GetPositionFK, f'{self.ns}/compute_fk')
+        self.valid = self.create_client(GetStateValidity, f'{self.ns}/check_state_validity')
+        self.scene = self.create_client(ApplyPlanningScene, f'{self.ns}/apply_planning_scene')
         for c in (self.ik, self.fk, self.valid, self.scene):
             if not c.wait_for_service(timeout_sec=60):
                 sys.exit(f'{c.srv_name} not available: is move_group running?')
         if not self.move.wait_for_server(timeout_sec=60):
-            sys.exit('/move_action not available')
+            sys.exit(f'{self.ns}/move_action not available')
 
     def call(self, cli, req):
         fut = cli.call_async(req)
@@ -239,6 +242,80 @@ class Check(Node):
         dur = pts[-1].time_from_start.sec + pts[-1].time_from_start.nanosec * 1e-9 if pts else 0.0
         jerr = max(abs(a - b) for a, b in zip(self.joints(), q))
         return res.error_code.val == 1 and jerr < math.radians(0.1), dur, jerr
+
+
+def run_parts(n, layout, x0, d, top, home, sizes=None, log=print, home_each=True):
+    """Execute every part of a station's layout_check task list (layout: 'gp7', 'gp4a', 'gp4b'), in
+    order, from home and back: PTP above the magazine pick -> LIN pick -> attach -> LIN up -> PTP above
+    its place -> LIN place -> detach -> LIN up, then PTP home. Each part on the gripper yaw (pi or 0)
+    with a collision-free solution, preferring no wrist turn; a PTP whose straight joint path is
+    blocked falls back to OMPL, counted. x0, d: the station's pallet stop and its base's offset from
+    the centreline; top: pallet top. sizes: collision boxes that differ from LC.PARTS.
+    home_each=False goes from each place straight to the next pick and home only after the last part
+    (S1 on the line, as s1_vision_cycle.py measured in 3.2; the GP4 checks go home after every part).
+    Returns (ok, motion seconds, OMPL fallbacks, placed part names, moves).
+    (Moved here from gp4_check.py, 29 Nov, so the line's station servers run the same code.)"""
+    sizes = sizes or {}
+    up = LC.ASSUMED['approach']
+    above = lambda p: (p[0], p[1], p[2] + up)  # noqa: E731
+    ok, total, ompl, placed, moves = True, 0.0, 0, [], 0
+    for name, (tx, ty, tz), _, part, _ in LC.tasks(layout):
+        size = sizes.get(part, LC.PARTS[part])
+        mx, my, mz = LC.ASSUMED['magazine'][part]
+        pick = (x0 + mx, -d + my, top + mz)
+        place = (x0 + tx, ty, top + tz)
+
+        def yaw_for(p, preferred=math.pi):
+            seed = n.joints()
+            for yaw in (preferred, preferred - math.pi):
+                if n.solve(above(p), [yaw], seed)[0] is not None and n.solve(p, [yaw], seed)[0] is not None:
+                    return yaw
+            return None
+        pick_yaw, place_yaw = yaw_for(pick), yaw_for(place)
+        if pick_yaw is None or place_yaw is None:
+            log(f'  {name}: no collision-free IK at its {"pick" if pick_yaw is None else "place"}  FAIL')
+            ok = False
+            continue
+        steps = [('PTP to pick_above', above(pick), pick_yaw, 'PTP', None),
+                 ('LIN to pick', pick, pick_yaw, 'LIN', None),
+                 ('LIN up with part', above(pick), pick_yaw, 'LIN', 'attach'),
+                 ('PTP to place_above', above(place), place_yaw, 'PTP', None),
+                 ('LIN to place', place, place_yaw, 'LIN', None),
+                 ('LIN up, part left', above(place), place_yaw, 'LIN', 'detach')]
+        part_s = 0.0
+        log(f'  {name} (pick yaw {math.degrees(pick_yaw):.0f}, place yaw {math.degrees(place_yaw):.0f}):')
+        for label, p, yaw, planner, action in steps:
+            if action == 'attach':
+                n.apply(attach=n.attached(name, size))
+            if action == 'detach':
+                n.apply(detach=name)
+                n.apply(world=[placed_box(name, size, place)])
+                placed.append(name)
+            good, dur, err, bad = n.go(p, yaw, planner)
+            how = planner
+            if not good and planner == 'PTP':
+                good, dur, err, bad = n.go(p, yaw, 'RRTConnectkConfigDefault', pipeline='ompl')
+                how, ompl = 'OMPL', ompl + 1
+            part_s += dur
+            moves += 1
+            ok &= good
+            log(f'    {label:20s} {how:4s} {dur:5.2f} s  end {err:6.3f} mm / {n.rot_err:.3f} deg  '
+                f'{bad} invalid planned states  {"ok" if good else "FAIL"}')
+        if home_each:
+            good, dur, jerr = n.go_joints(home)
+            part_s += dur
+            moves += 1
+            ok &= good
+            log(f'    {"PTP home":20s} PTP  {dur:5.2f} s  end {math.degrees(jerr):.3f} deg  {"ok" if good else "FAIL"}')
+        log(f'    {name}: {part_s:.2f} s of motion')
+        total += part_s
+    if not home_each:
+        good, dur, jerr = n.go_joints(home)
+        total += dur
+        moves += 1
+        ok &= good
+        log(f'  {"PTP home":20s} PTP  {dur:5.2f} s  end {math.degrees(jerr):.3f} deg  {"ok" if good else "FAIL"}')
+    return ok, total, ompl, placed, moves
 
 
 def station():

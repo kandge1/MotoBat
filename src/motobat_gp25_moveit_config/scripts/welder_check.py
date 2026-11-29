@@ -28,6 +28,7 @@ import math
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +69,36 @@ def wrist_load():
     return L, rows
 
 
+HOLDS = [(k, +1) for k in range(12)] + [(k, -1) for k in reversed(range(12))]   # a snake: one row out, one back
+
+
+def run_welds(n, x0, top, dwell_s=DWELL_S, log=print, hold=False):
+    """The 24 weld holds and home, executed. hold=True also waits dwell_s at each hold in real time (the
+    line's station server: the arm really stands still while the scanner draws). Returns (ok, motion s,
+    dwell s, OMPL fallbacks, worst focus error mm, moves). (Moved out of main(), 29 Nov.)"""
+    total, ompl, worst_mm, ok, moves = 0.0, 0, 0.0, True, 0
+    for k, s in HOLDS:
+        p = (x0 + (k - 5.5) * 0.028, s * 0.0575, top + WELD_Z)
+        good, dur, err, bad = n.go(p, YAW, 'PTP')
+        how = 'PTP'
+        if not good:
+            good, dur, err, bad = n.go(p, YAW, 'RRTConnectkConfigDefault', pipeline='ompl')
+            how, ompl = 'OMPL', ompl + 1
+        total += dur
+        moves += 1
+        worst_mm = max(worst_mm, err if np.isfinite(err) else np.inf)
+        ok &= good
+        if hold:
+            time.sleep(dwell_s)
+        if not good or how != 'PTP':
+            log(f'  weld {k + 1:2d}{"+" if s > 0 else "-"}  {how}  {dur:.2f} s  {"ok" if good else "FAIL"}')
+    good, dur, jerr = n.go_joints(HOME)
+    total += dur
+    moves += 1
+    ok &= good
+    return ok, total, len(HOLDS) * dwell_s, ompl, worst_mm, moves
+
+
 def main():
     rclpy.init()
     n = P.Check(group='welder_arm', tip='s4b_focus', joints=JOINTS, touch=['s4b_scanner', 's4b_focus'],
@@ -90,24 +121,9 @@ def main():
     for ax, m, m_lim, i, i_lim in rows:
         print(f'   {ax}: moment {m:5.1f} of {m_lim:.0f} N.m ({m / m_lim:4.0%}), inertia {i:4.2f} of {i_lim} kg.m^2 ({i / i_lim:4.0%})')
 
-    holds = [(k, +1) for k in range(12)] + [(k, -1) for k in reversed(range(12))]
-    total, ompl, worst_mm = 0.0, 0, 0.0
-    for k, s in holds:
-        p = (x0 + (k - 5.5) * 0.028, s * 0.0575, top + WELD_Z)
-        good, dur, err, bad = n.go(p, YAW, 'PTP')
-        how = 'PTP'
-        if not good:
-            good, dur, err, bad = n.go(p, YAW, 'RRTConnectkConfigDefault', pipeline='ompl')
-            how, ompl = 'OMPL', ompl + 1
-        total += dur
-        worst_mm = max(worst_mm, err if np.isfinite(err) else np.inf)
-        ok &= good
-        if not good or how != 'PTP':
-            print(f'  weld {k + 1:2d}{"+" if s > 0 else "-"}  {how}  {dur:.2f} s  {"ok" if good else "FAIL"}')
-    good, dur, jerr = n.go_joints(HOME)
-    total += dur
-    ok &= good
-    dwell = len(holds) * DWELL_S
+    ok_w, total, dwell, ompl, worst_mm, _ = run_welds(n, x0, top)
+    ok &= ok_w
+    holds = HOLDS
     print(f'24 holds: every focus within {worst_mm:.3f} mm of its weld; {ompl} move(s) planned round an obstacle')
     print(f'cycle: {total:.2f} s of motion (home, 24 holds, home; accelerations A) + {dwell:.1f} s of scanning '
           f'({DWELL_S} s per hold, A) = {total + dwell:.1f} s  (at {DWELL_SENS_S} s per hold: '
