@@ -18,9 +18,10 @@ Rendering is the inverse: each pixel (supersampled ss x ss times) sends a ray fr
 and takes the brightness of the first surface it meets. The scene is axis-aligned-in-z boxes
 (cells, pads, terminals, end plates, the tray): a ray meets a box's TOP if, at the top plane's
 height, it lies inside the box's (rotated) footprint; a ray that misses every top but crosses a
-box's footprint between its top and bottom planes has gone through a SIDE face. Tops are lit
+box's footprint between its top and bottom planes has gone through a SIDE face (exact ray-box
+intersection, slab method: radiance()). Tops are lit
 by the ring light round the lens and return their reflectance; vertical sides are lit at
-grazing incidence and return `side` (dark). The highest top hit wins (the camera looks down).
+grazing incidence and return `side` (dark). The nearest surface along the ray wins.
 
 Image formation (A, a plain sensor model): the scene radiance (0..1) times an exposure that
 puts a white top at `exposure` of full well gives photo-electrons N; shot noise ~ Poisson(N)
@@ -91,28 +92,43 @@ class Box:
     reflect: float = 0.7          # top brightness, 0..1
 
 
-def _inside(box, px, py):
-    c, s = np.cos(box.yaw), np.sin(box.yaw)
-    dx, dy = px - box.x, py - box.y
-    a = c * dx + s * dy
-    b = -s * dx + c * dy
-    return (np.abs(a) <= box.sx / 2) & (np.abs(b) <= box.sy / 2)
+def _slab(o, u, h):
+    """Ray-parameter interval where o + s u lies within [-h, h] (one axis of a slab)."""
+    with np.errstate(divide='ignore', invalid='ignore'):
+        s1 = (-h - o) / u
+        s2 = (h - o) / u
+    lo = np.where(u == 0, np.where(np.abs(o) <= h, -np.inf, np.inf), np.minimum(s1, s2))
+    hi = np.where(u == 0, np.where(np.abs(o) <= h, np.inf, -np.inf), np.maximum(s1, s2))
+    return lo, hi
 
 
-def radiance(cam, boxes, u, v, floor_z=-1e9, floor=0.25, side=0.08):
-    """Scene brightness (0..1) seen along the rays through pixel coordinates u, v."""
+def radiance(cam, boxes, u, v, floor=0.25, side=0.08):
+    """Scene brightness (0..1) seen along the rays through pixel coordinates u, v.
+
+    Exact ray-box intersection (slab method): in each box's own frame the ray is inside the box for
+    s in [max(entry x, entry y, s at the top plane), min(exit x, exit y, s at the bottom plane)].
+    The first surface it meets is at the start of that interval: the TOP face if the interval starts
+    at the top plane, a SIDE face otherwise. The nearest box (smallest s) wins. (27 Nov: the first
+    version ranked boxes by their top heights, so a ray that met a cell's top went on through the
+    cell into a taller neighbour's footprint and drew that neighbour's side face over the top, a
+    strip up to ~4 mm wide; 3 of 100 stack measurements failed on it.)"""
     d = cam.rays(u, v)
     out = np.full(u.shape, floor, float)
-    best = np.full(u.shape, floor_z)
-    for b in sorted(boxes, key=lambda b: b.top):            # highest last, so it wins ties
-        for z, val in ((b.top, b.reflect),):
-            s = (z - cam.t[2]) / d[..., 2]
-            hit = _inside(b, cam.t[0] + s * d[..., 0], cam.t[1] + s * d[..., 1]) & (z > best)
-            out[hit], best[hit] = val, z
-        # through a side: inside the footprint at the bottom plane, not at the top
-        s0 = (b.bottom - cam.t[2]) / d[..., 2]
-        through = _inside(b, cam.t[0] + s0 * d[..., 0], cam.t[1] + s0 * d[..., 1]) & (b.top > best)
-        out[through], best[through] = side, b.top - 1e-6   # a side, below this top
+    best = np.full(u.shape, np.inf)
+    for b in boxes:
+        c, sn = np.cos(b.yaw), np.sin(b.yaw)
+        ox, oy = c * (cam.t[0] - b.x) + sn * (cam.t[1] - b.y), -sn * (cam.t[0] - b.x) + c * (cam.t[1] - b.y)
+        ux, uy = c * d[..., 0] + sn * d[..., 1], -sn * d[..., 0] + c * d[..., 1]
+        xlo, xhi = _slab(ox, ux, b.sx / 2)
+        ylo, yhi = _slab(oy, uy, b.sy / 2)
+        s_top = (b.top - cam.t[2]) / d[..., 2]          # rays go down: the top plane comes first
+        s_bot = (b.bottom - cam.t[2]) / d[..., 2]
+        s_in = np.maximum(np.maximum(xlo, ylo), s_top)
+        s_out = np.minimum(np.minimum(xhi, yhi), s_bot)
+        hit = (s_in <= s_out) & (s_in > 0) & (s_in < best)
+        top_face = s_top >= np.maximum(xlo, ylo)
+        out[hit] = np.where(top_face[hit], b.reflect, side)
+        best[hit] = s_in[hit]
     return out
 
 

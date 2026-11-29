@@ -18,8 +18,9 @@ what a real station would report):
      repeatability (S: +-0.03 mm); it seats with dz + N(0, 20 um) (A) above nominal;
   5. the stack camera measures it; the parallax of its raised top is removed with the laser's dz
      (cellvision.locate.parallax_correct). e_k = corrected measurement - nominal.
-A new module_id starts a new module: the placed cells are cleared and end plate A is in place
-(end plates are not executed in loop runs). The gripper's errors carry across modules, as on a
+A new module_id starts a new module: the placed parts are cleared and end plate A is picked from its
+precision nest and placed (executed); after cell 12, end plate B (refine pass, 27 Nov; until then
+end plate A was only declared in place). End plates are not measured. The gripper's errors carry across modules, as on a
 real line (k runs across modules).
 
 Parameters (ros2 param): seed, tcp_error [mm, mm, deg], dz_spread, laser_sd, seat_sd (mm);
@@ -106,12 +107,39 @@ class S1Station(Node):
 
     # --- one module ---------------------------------------------------------------------------
     def new_module(self, module_id):
+        """Clear the last module and place end plate A (executed: precision nest, no camera)."""
         if self.placed:
             self.mv.apply(remove=self.placed)
         self.placed, self.stack, self.module = [], [], module_id
+        return self.place_end_plate('A')
+
+    def place_end_plate(self, which):
+        """Pick an end plate from its precision nest and place it at its end of the module (A or B).
+        Returns the motion time. End plates are not measured by the stack camera (A: nest-located)."""
         ep = P.LC.PARTS['end_plate']
-        self.mv.apply(world=[P.placed_box('end_plate_A', ep, (self.x0 - P.LC.END_PLATE_X, 0.0, self.top + 0.105))])
-        self.placed.append('end_plate_A')
+        up = P.LC.ASSUMED['approach']
+        above = lambda p: (p[0], p[1], p[2] + up)  # noqa: E731
+        mx, my, mz = P.LC.ASSUMED['magazine']['end_plate']
+        pick = (self.x0 + mx, -self.d + my, self.top + mz)
+        sign = -1.0 if which == 'A' else 1.0
+        place = (self.x0 + sign * P.LC.END_PLATE_X, 0.0, self.top + 0.105)
+        name = f'end_plate_{which}'
+        pick_yaw, place_yaw = self.yaw_for(pick, math.pi, up), self.yaw_for(place, math.pi, up)
+        t = 0.0
+        for planner, p, yaw, action in (('PTP', above(pick), pick_yaw, None), ('LIN', pick, pick_yaw, 'attach'),
+                                        ('LIN', above(pick), pick_yaw, None), ('PTP', above(place), place_yaw, None),
+                                        ('LIN', place, place_yaw, 'detach'), ('LIN', above(place), place_yaw, None)):
+            good, dur = self.move(p, yaw, planner)
+            if not good:
+                self.get_logger().error(f'{name}: {planner} move failed')
+            t += dur
+            if action == 'attach':
+                self.mv.apply(attach=self.mv.attached(name, ep))
+            if action == 'detach':
+                self.mv.apply(detach=name)
+                self.mv.apply(world=[P.placed_box(name, ep, place)])
+                self.placed.append(name)
+        return t
 
     def move(self, p, yaw, planner):
         good, dur, err, bad = self.mv.go(p, yaw, planner)
@@ -134,8 +162,9 @@ class S1Station(Node):
     def _execute(self, goal_handle):
         g = goal_handle.request
         fb = CorrectionCmd.Feedback()
+        end_plates_s = 0.0
         if g.module_id != self.module:
-            self.new_module(g.module_id)
+            end_plates_s += self.new_module(g.module_id)
         k = int(g.cell_index) - 1
         size = P.LC.PARTS['cell']
         up = P.LC.ASSUMED['approach']
@@ -205,11 +234,13 @@ class S1Station(Node):
             self.get_logger().warn(f'cell {k + 1}: stack camera could not measure it ({ex})')
             e, seen = (float('nan'),) * 3, False
         truth = (landed[0] - nominal[0], landed[1] - nominal[1], landed[2])
+        if k == 11:                                                 # the module's last cell: close it
+            end_plates_s += self.place_end_plate('B')
         self.publish_report(k, e, seen, stamp)
         res = CorrectionCmd.Result()
         res.placed = bool(ok)
         res.measured_error = [e[0] / 1e3, e[1] / 1e3, e[2]]
-        res.message = json.dumps(dict(module=self.module, cell=k + 1, motion_s=moves, dz_mm=dz, dz_laser_mm=dz_meas,
+        res.message = json.dumps(dict(module=self.module, cell=k + 1, motion_s=moves, end_plates_s=end_plates_s, dz_mm=dz, dz_laser_mm=dz_meas,
                                       truth_mm_mm_rad=truth, located_infeed=located, infeed_true=true_in))
         goal_handle.succeed()
         return res

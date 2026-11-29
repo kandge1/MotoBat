@@ -9,7 +9,8 @@ A  Infeed (locating for the pick). One cell on the infeed pad at a random pose r
 B  Stack (measuring the placement). A random number of cells 1..12 already placed after end
    plate A, each at y ~ N(0, 0.15 mm), yaw ~ N(0, 0.15 deg), x = nominal + N(0, 0.03 mm), top
    height +-0.3 mm (A). The last cell is measured from its nominal pose (its neighbours and the
-   pads are in the image). Error = measured - true.
+   pads are in the image). Error = measured - true; and x, y again after the parallax correction
+   with the cell's height as the infeed point laser reads it (true + N(0, 5 um), A; task 3.4).
 C  Parallax. One cell, every stack position k = 1..12, top raised dz = 0.5 mm above the
    calibrated plane; the apparent shift against r * dz / (Z - dz) (calib.py docstring), r the
    cell's distance from the optical axis along x.
@@ -35,6 +36,8 @@ from . import locate as Lo
 from . import scenes as SC
 from .camera import render
 
+LASER_SD = 0.005    # mm: the infeed point laser's height reading (task 3.4; A), for the corrected stack x
+
 
 def stats(err):
     e = np.asarray(err)
@@ -59,11 +62,11 @@ def infeed_study(n, rng):
         t = time.perf_counter()
         try:
             r = Lo.locate(img, off, H, SC.CELL[:2], near_xy=np.array(SC.INFEED), gsd=cam.gsd(Z))
+            t_loc.append(time.perf_counter() - t)
             rp = Lo.locate(img, off, H, SC.CELL[:2], near_xy=np.array(SC.INFEED), gsd=cam.gsd(Z), method='peak')
         except Exception:                     # noqa: BLE001 - counted, not hidden
             fails += 1
             continue
-        t_loc.append(time.perf_counter() - t)
         ex.append(r['x'] - x)
         ey.append(r['y'] - y)
         eyaw.append(np.degrees(r['yaw'] - yaw))
@@ -73,7 +76,7 @@ def infeed_study(n, rng):
     return dict(camera=dict(f_mm=cam.f, height_above_tops_mm=Z, gsd_mm=cam.gsd(Z)), calibration=cal,
                 x_mm=stats(ex), y_mm=stats(ey), yaw_deg=stats(eyaw), failures=fails,
                 peak=dict(x_mm=stats(px), y_mm=stats(py), yaw_deg=stats(pyaw)),
-                locate_ms_median=float(np.median(t_loc) * 1e3))
+                locate_ms=dict(median=float(np.median(t_loc) * 1e3), max=float(np.max(t_loc) * 1e3)))
 
 
 def stack_cam():
@@ -87,15 +90,19 @@ def stack_study(n, rng):
     H, cal = C.calibrate(cam, SC.CELL_TOP, (0.0, 0.0), rng=rng, n=(37, 17))
     ex, ey, eyaw, fails = [], [], [], 0
     px, py, pyaw = [], [], []
+    cx, cy, t_loc = [], [], []
+    laser = np.random.default_rng(1)          # its own stream: the other numbers do not move with it
     for _ in range(n):
         k = int(rng.integers(1, 13))
         poses = [(SC.nominal_x(i) + rng.normal(0, 0.03), rng.normal(0, 0.15), np.radians(rng.normal(0, 0.15)),
                   rng.uniform(-0.3, 0.3)) for i in range(k)]
-        x, y, yaw, _ = poses[-1]
+        x, y, yaw, dz = poses[-1]
         roi = SC.roi_for(cam, SC.nominal_x(k - 1), 0.0, half=(25, 85))
         img, off = render(cam, SC.stack_scene(poses), roi=roi, rng=rng)
         try:
+            t = time.perf_counter()
             r = Lo.locate(img, off, H, SC.CELL[:2], near_pose=(SC.nominal_x(k - 1), 0.0, 0.0), gsd=cam.gsd(Z))
+            t_loc.append(time.perf_counter() - t)
             rp = Lo.locate(img, off, H, SC.CELL[:2], near_pose=(SC.nominal_x(k - 1), 0.0, 0.0), gsd=cam.gsd(Z),
                            method='peak')
         except Exception:                     # noqa: BLE001
@@ -107,9 +114,14 @@ def stack_study(n, rng):
         px.append(rp['x'] - x)
         py.append(rp['y'] - y)
         pyaw.append(np.degrees(rp['yaw'] - yaw))
+        rc = Lo.parallax_correct(r, cam, SC.CELL_TOP, dz + laser.normal(0, LASER_SD))
+        cx.append(rc['x'] - x)
+        cy.append(rc['y'] - y)
     return dict(camera=dict(f_mm=cam.f, height_above_tops_mm=Z, gsd_mm=cam.gsd(Z)), calibration=cal,
                 x_mm=stats(ex), y_mm=stats(ey), yaw_deg=stats(eyaw), failures=fails,
-                peak=dict(x_mm=stats(px), y_mm=stats(py), yaw_deg=stats(pyaw)))
+                peak=dict(x_mm=stats(px), y_mm=stats(py), yaw_deg=stats(pyaw)),
+                corrected=dict(x_mm=stats(cx), y_mm=stats(cy), laser_sd_mm=LASER_SD),
+                locate_ms=dict(median=float(np.median(t_loc) * 1e3), max=float(np.max(t_loc) * 1e3)))
 
 
 def parallax_study(rng, dz=0.5):
@@ -142,12 +154,21 @@ def main():
         r = res[name]
         print(f'{name}: f {r["camera"]["f_mm"]:.0f} mm, {r["camera"]["gsd_mm"]:.4f} mm/px; calibration check '
               f'{r["calibration"]["check_rms_mm"] * 1e3:.1f} um RMS; {r["x_mm"]["n"]} located, {r["failures"]} failed')
-        for label, src in (('edge-model fit', r), ('gradient peak (comparison)', r['peak'])):
+        groups = [('edge-model fit', r), ('gradient peak (comparison)', r['peak'])]
+        if 'corrected' in r:
+            groups.append((f'edge-model fit, parallax-corrected with the point laser (sd {r["corrected"]["laser_sd_mm"] * 1e3:.0f} um)',
+                           r['corrected']))
+        for label, src in groups:
             print(f'  {label}:')
             for ax, unit, scale in (('x_mm', 'um', 1e3), ('y_mm', 'um', 1e3), ('yaw_deg', 'mdeg', 1e3)):
+                if ax not in src:
+                    continue
                 s = src[ax]
                 print(f'   {ax[:-3] if ax != "yaw_deg" else "yaw":4s} bias {s["mean"] * scale:+7.1f} {unit}, '
                       f'sd {s["sd"] * scale:6.1f} {unit}, max |e| {s["max_abs"] * scale:6.1f} {unit}')
+    for name in ('infeed', 'stack'):
+        lm = res[name]['locate_ms']
+        print(f'{name}: locate (edge-model fit) median {lm["median"]:.0f} ms, max {lm["max"]:.0f} ms')
     print(f'parallax, dz = {res["parallax"]["dz_mm"]} mm (stack camera):')
     for row in res['parallax']['rows']:
         print(f'   cell {row["k"]:2d}  r {row["r_mm"]:+7.1f} mm  shift {row["measured_shift_mm"] * 1e3:+6.1f} um  '

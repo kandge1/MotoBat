@@ -98,3 +98,39 @@ def test_parallax_correction_undoes_a_raised_top():
     assert abs(r['x'] - x0) > 0.06                        # the raw reading is off by the parallax
     c = Lo.parallax_correct(r, cam, SC.CELL_TOP, dz)
     assert abs(c['x'] - x0) < 0.01                        # and corrected it is back within 10 um
+
+
+def test_a_taller_neighbour_does_not_paint_over_the_next_cell():
+    """Regression (27 Nov): the renderer ranked boxes by top height, so cell 1 standing 0.3 mm taller
+    drew its side face over cell 2's top and the locator failed. Exact ray-box intersection fixes it."""
+    rng = np.random.default_rng(7)
+    cam = SC.stack_camera()
+    Z = SC.CAMERA_Z - SC.CELL_TOP
+    H, _ = C.calibrate(cam, SC.CELL_TOP, (0.0, 0.0), rng=rng, n=(37, 17))
+    poses = [(SC.nominal_x(0), 0.0, 0.0, 0.3), (SC.nominal_x(1) - 0.07, 0.09, 0.0, -0.02)]
+    roi = SC.roi_for(cam, SC.nominal_x(1), 0.0, half=(25, 85))
+    img, off = render(cam, SC.stack_scene(poses), roi=roi, rng=rng)
+    r = Lo.parallax_correct(Lo.locate(img, off, H, SC.CELL[:2], near_pose=(SC.nominal_x(1), 0.0, 0.0),
+                                      gsd=cam.gsd(Z)), cam, SC.CELL_TOP, -0.02)
+    assert abs(r['x'] - poses[1][0]) < 0.01 and abs(r['y'] - poses[1][1]) < 0.01
+
+
+
+def test_a_side_whose_fit_does_not_converge_is_not_measured(monkeypatch):
+    """Regression (27 Nov): on one 3.6 stack image (a band inside a long edge drawn dark by the old
+    renderer) the edge-model fit ran out of evaluations (500, ~1 s) and its line was still used. A side
+    that does not converge is now refused like one that pins at its bounds. Healthy fits take 4-8
+    evaluations, so a budget of 1 forces the case on a good image."""
+    rng = np.random.default_rng(7)
+    cam = SC.stack_camera()
+    Z = SC.CAMERA_Z - SC.CELL_TOP
+    H, _ = C.calibrate(cam, SC.CELL_TOP, (0.0, 0.0), rng=rng, n=(37, 17))
+    x0 = SC.nominal_x(3)
+    poses = [(SC.nominal_x(i), 0.0, 0.0, 0.0) for i in range(4)]
+    roi = SC.roi_for(cam, x0, 0.0, half=(25, 85))
+    img, off = render(cam, SC.stack_scene(poses), roi=roi, rng=rng)
+    r = Lo.locate(img, off, H, SC.CELL[:2], near_pose=(x0, 0.0, 0.0), gsd=cam.gsd(Z))
+    assert abs(r['x'] - x0) < 0.01                    # converges inside the normal budget
+    monkeypatch.setattr(Lo, 'MAX_NFEV', 1)
+    with pytest.raises(ValueError, match='did not converge'):
+        Lo.locate(img, off, H, SC.CELL[:2], near_pose=(x0, 0.0, 0.0), gsd=cam.gsd(Z))

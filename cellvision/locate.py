@@ -152,9 +152,12 @@ def pixel_step(x, s, a, b):
 
 
 class _SideFailed(Exception):
-    def __init__(self, side):
-        super().__init__(f'edge-model fit hit its bounds on side {side}')
+    def __init__(self, side, why='hit its bounds'):
+        super().__init__(f'edge-model fit {why} on side {side}')
         self.side = side
+
+
+MAX_NFEV = 50       # edge-model fit evaluations per side (healthy: 4-8)
 
 
 def model_edges(img, offset, H, pose, size, band=4.0, corner=2.0, per_side=24):
@@ -202,10 +205,14 @@ def model_edges(img, offset, H, pose, size, band=4.0, corner=2.0, per_side=24):
         # (3 of 100 stack measurements, 27 Nov; the locator's sanity check rejected them).
         lo = [-0.05, -2.0, -np.inf, -np.inf, 0.1]
         hi = [0.05, 2.0, np.inf, np.inf, 3.0]
-        r = least_squares(f, p_init, x_scale=[1e-3, 0.1, 100, 100, 0.1], bounds=(lo, hi))
+        # A healthy side converges in 4-8 evaluations. One that does not (status 0: out of evaluations)
+        # is fitting a band that is not a step from bright top to dark surround; 27 Nov: one stack
+        # image of the 3.6 run spent 500 evaluations (~0.9 s, the slow cell 4) on a band the old
+        # renderer had painted dark inside the edge, and stopped on a line of a fifth of the contrast.
+        r = least_squares(f, p_init, x_scale=[1e-3, 0.1, 100, 100, 0.1], bounds=(lo, hi), max_nfev=MAX_NFEV)
         ang, off = r.x[0], r.x[1]
-        if abs(off) > 1.95 or abs(ang) > 0.049:
-            raise _SideFailed(k)                                  # locate() reports 'not measured'
+        if abs(off) > 1.95 or abs(ang) > 0.049 or r.status == 0:
+            raise _SideFailed(k, 'did not converge' if r.status == 0 else 'hit its bounds')  # locate(): 'not measured'
         # fitted image line: points q with (q - p0 - (L/2) d) . nrm_rot = off, nrm_rot = nrm rotated by ang
         nr = np.array([nrm[0] * np.cos(ang) - d[0] * np.sin(ang), nrm[1] * np.cos(ang) - d[1] * np.sin(ang)])
         nr /= np.linalg.norm(nr)

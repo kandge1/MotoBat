@@ -4,13 +4,15 @@ project(motobat_coordination)
 find_package(ament_cmake REQUIRED)
 
 install(PROGRAMS scripts/s1_station.py scripts/correction_node.py scripts/loop_controller.py scripts/loop_report.py
-        scripts/latency_report.py scripts/latency_bench.py
+        scripts/latency_report.py scripts/latency_bench.py scripts/line_rules.py scripts/line_decision.py
+        scripts/decision_check.py scripts/decision_replay.py
         DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   ament_add_pytest_test(test_loop_controller test/test_loop_controller.py)
+  ament_add_pytest_test(test_line_rules test/test_line_rules.py)
 endif()
 
 ament_package()

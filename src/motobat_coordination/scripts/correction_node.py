@@ -121,7 +121,8 @@ def main():
             if n.wait_report((module_id, k)) is None:          # control runs off the report, not the result
                 n.get_logger().warn(f'{module_id} cell {k}: no DefectReport within 30 s; u unchanged')
             rows.append(dict(module=module_id, cell=k, u=u.round(4).tolist(), e=e.round(4).tolist(), truth=truth,
-                             placed=res.placed, motion_s=info['motion_s'], round_trip_s=dt))
+                             placed=res.placed, motion_s=info['motion_s'], end_plates_s=info.get('end_plates_s', 0.0),
+                             round_trip_s=dt))
             n.get_logger().info(f'{module_id} cell {k:2d}: u {np.round(u, 3)}  e {np.round(e, 3)}  '
                                 f'truth {np.round(truth, 3)}  ({dt:.1f} s)')
     s_all, s_after = summary(rows, 0), summary(rows, 6)

@@ -43,26 +43,31 @@ python -m cellvision.study [--n 200]          # ~15 min -> data/cellvision/study
 - **A fixed sub-sample grid in the renderer quantises edges** (1/(2·ss) px): replaced by
   jittered stratified sampling, which estimates a pixel's area integral without bias.
 
-## Results (27 Nov 2026, `data/cellvision/study.json`)
+## Results (27 Nov 2026, refine pass, `data/cellvision/study.json`)
 
 | | x σ | y σ | yaw σ | max |e| | failures |
 |---|---|---|---|---|---|
 | infeed, 200 poses, edge-model fit | 0.9 µm | 1.3 µm | 0.4 mdeg | 4.4 µm | 0 |
 | infeed, same images, gradient peak | 1.9 µm | 3.4 µm | 1.8 mdeg | 18 µm | 0 |
-| stack, 100 stacks, edge-model fit | **26.5 µm** | 2.2 µm | 6.6 mdeg | 72 µm | 3 |
+| stack, 100 stacks, edge-model fit | **27.3 µm** | 2.2 µm | 6.1 mdeg | 94 µm (x) | 0 |
+| stack, same, parallax-corrected with the point laser | **5.0 µm** | 2.2 µm | | 25 µm (x) | 0 |
 
-The stack camera's x error is parallax, not the locator: every cell's top was varied ±0.3 mm (A)
-and a non-telecentric lens moves a cell r·dz/(Z − dz) along the line (up to ±76 µm for the end
-cells; the parallax study matches that formula to ~1 µm at all 12 positions). Against a ±0.20 mm
-position tolerance (A) that is %GRR 40 % in x (AIAG: not acceptable) and 3 % in y. A per-cell
-height reading at S1 (a point laser) would let the correction be applied exactly; until then the
-stack camera's x should not drive the correction loop (3.4).
+The stack camera's uncorrected x error is parallax, not the locator: every cell's top was varied
+±0.3 mm (A) and a non-telecentric lens moves a cell r·dz/(Z − dz) along the line (up to ±76 µm for
+the end cells; the parallax study matches that formula to ~1 µm at all 12 positions). Against a
+±0.20 mm position tolerance (A) that is %GRR 40 % in x (AIAG: not acceptable). With each cell's
+height from the infeed point laser (task 3.4; σ 5 µm, A) the correction `locate.parallax_correct`
+brings x to σ 5.0 µm: %GRR ≈ 7.5 % (acceptable); y 3 %, yaw ~18 % of ±0.10°. The 25 µm worst case
+fits real occlusion (a taller neighbour on the axis side hides a sliver of the edge), which a height
+correction cannot undo.
 
-**Open:** 3 of the 100 stacks are not measured. On one long side the edge-model fit drifted
-toward the neighbouring cell's edge (it is now bounded and refuses rather than wanders); the
-gradient-peak points on those same sides were ~0.1 mm off on 2 of the 3, so no fallback is used.
-Something about those stacks (tight neighbours at different heights, yawed) defeats both edge
-methods; not yet found.
+**Fixed (27 Nov):** the first study had 3 of 100 stacks not measured. The cause was the renderer,
+not the locator: it ranked boxes by top height, so a ray that met a cell's top went on through the
+cell into a taller neighbour's footprint and drew that neighbour's dark side over the top (a strip
+up to ~4 mm wide). `radiance` is now an exact ray-box intersection. The same bug made one image of
+the 3.6 latency run take ~1 s (the edge-model fit ran out of evaluations on the dark band); the fit
+is now capped at 50 evaluations per side (healthy: 4-8) and a side that does not converge is not
+measured. Locate time, stack: median 71 ms, max 134 ms.
 
 ## Limits (the numbers are an ideal-world floor, as dataset 1 is)
 

@@ -16,6 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/Measurement.msg"
   "msg/Uncovered.msg"
   "msg/DefectReport.msg"
+  "msg/LineDecision.msg"
   "action/CorrectionCmd.action"
   DEPENDENCIES std_msgs geometry_msgs sensor_msgs action_msgs
 )
