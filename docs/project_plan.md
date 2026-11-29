@@ -1664,6 +1664,9 @@ revisited by accident:
   project (NVIDIA recommends FastDDS for single-machine Isaac Sim; MotoROS2
   *requires* FastDDS). Building infrastructure around Cyclone deepens a
   commitment that is about to be reversed.
+  *(29 Nov 2026: the reversal did not happen. Task 3.6 measured Cyclone as the
+  better RMW here, and §5 now records Cyclone as decided. The deferral stands on
+  the two reasons below.)*
 - DDS discovery already works across a real network. Two machines and
   `ROS_DOMAIN_ID` give genuine multi-host behaviour; a software switch mostly
   models one's own model of a switch.
@@ -3434,7 +3437,21 @@ hypotheticals:
 - **RMW mismatch.** See §5 — this one is silent and wastes hours.
 ---
  
-## 5. Open decision: Cyclone DDS vs FastDDS
+## 5. Decided 29 Nov 2026: Cyclone DDS (was: open, Cyclone vs FastDDS)
+
+**Decision: keep Cyclone DDS, on the loopback interface (`motobat_env.sh`).** Task 3.6 measured both on
+this machine (`latency_bench.py`, `data/loop/lat_*.json`):
+- **Image transport:** a stack-camera image took **0.82 ms** median on Cyclone vs **11.1 ms** on FastDDS.
+- **Reliable QoS:** Cyclone was faster at both sizes, 0.94 / 18.4 ms vs 12.2 / 25.5 ms for 0.6 / 10 MB.
+- **Best-effort QoS:** FastDDS delivered **21 of 100** large images (default socket buffers); Cyclone
+  delivered 100 and 89 of 100.
+
+The two arguments below were written before that measurement, and neither applies to the work done here:
+- Isaac Sim is optional (4.1) and not used.
+- MotoROS2 runs only on a real Yaskawa controller, which this project doesn't have.
+
+Revisit if either comes in. Switching is one line in `motobat_env.sh`, and 3.6's bench re-measures it.
+What follows is the original analysis, kept as written.
  
 `motobat_env.sh` currently sets `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` per
 Section 5.3 of the proposal. **There are now two independent arguments against

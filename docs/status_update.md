@@ -366,5 +366,7 @@ These have each already cost time once.
 - **Every ROS package gets the `motobat_` prefix.** Package names are one flat
   global namespace across every overlaid workspace. `project_structure.md` §3.3.
 - **Create packages when you write them**, never in advance.
-- **If point clouds drop or truncate under load, switch to FastDDS before
-  debugging anything else.** §5. MotoROS2 requires FastDDS anyway.
+- **RMW: Cyclone DDS on loopback (`motobat_env.sh`), decided 29 Nov 2026 on 3.6's measurements.**
+  Image transport took 0.82 ms vs 11.1 ms on FastDDS, and FastDDS best effort delivered 21/100 large
+  images. If data drops under load, check the RMW and QoS first (`latency_bench.py`) before debugging
+  anything else. Revisit only if Isaac Sim (4.1) or a real controller (MotoROS2) comes in. §5.

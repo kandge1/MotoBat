@@ -14,12 +14,11 @@ export MOTOBAT_VENV="${HOME}/motobat/venv"
 
 source /opt/ros/jazzy/setup.bash
 
-# Cyclone DDS per Section 5.3 of the proposal.
-# NOTE: NVIDIA recommends FastDDS (the default) for single-machine Isaac Sim,
-# because it uses shared memory for large PointCloud2 traffic. MotoROS2 also
-# requires FastDDS and does not support Cyclone. If you see dropped point
-# clouds between Isaac Sim and your nodes, comment the next line out and
-# re-test on FastDDS before debugging anything else. See project_plan §5.
+# Cyclone DDS: decided 29 Nov 2026 on task 3.6's measurements (project_plan §5).
+# On this machine, a camera image took 0.82 ms vs 11.1 ms on FastDDS, and FastDDS
+# best effort dropped most large images. Revisit only for Isaac Sim (NVIDIA
+# recommends FastDDS there) or a real controller (MotoROS2 requires FastDDS):
+# comment the next line out and re-run motobat_coordination's latency_bench.py.
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 
 # Isolate this project's DDS traffic from anything else on the LAN.
