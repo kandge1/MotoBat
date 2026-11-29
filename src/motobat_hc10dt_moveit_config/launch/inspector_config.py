@@ -10,7 +10,8 @@ folder and builds the MoveIt config from them, the way motobat_gp4_moveit_config
 for two stations. The SRDF's self-collision pairs come from collisions_updater on the robot alone
 (scripts/regen_collision_matrix.sh) and carry over unchanged under a new prefix. The equipment adds
 one rule: links bolted to world (the base, the frame, the conveyor) never move relative to each
-other, so those pairs are disabled; every moving link stays checked against every fixture.
+other, so those pairs are disabled; every moving link stays checked against every fixture. And
+MoveIt's execution-duration monitoring is off (the cells are speed-scaled by their SSM supervisor).
 """
 import os
 import re
@@ -69,6 +70,12 @@ def files(station):
     srdf = srdf.replace('</robot>', '  <!-- Bolted to world, never move relative to each other (inspector_config.py). -->\n'
                         + ''.join(pairs) + '</robot>')
     paths['motobat_inspector.srdf'].write_text(srdf)
+    # The line's cells run speed and separation monitoring: the safety unit scales the controller's
+    # clock (joint_trajectory_controller ~/speed_scaling_input, motobat_safety ssm_supervisor.py), so a
+    # trajectory may take any time up to forever. MoveIt's execution-duration monitor would abort it
+    # (1.2 x the planned time + 0.5 s), so it is off here, as UR's MoveIt config does for its scaled JTC.
+    mc = paths['moveit_controllers.yaml']
+    mc.write_text(mc.read_text() + '\ntrajectory_execution:\n  execution_duration_monitoring: false\n')
     return paths
 
 

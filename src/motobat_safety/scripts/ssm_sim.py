@@ -79,6 +79,31 @@ def robot_points_fn():
     return pts
 
 
+def geometry(reach_json, des=None):
+    """S3a's restricted space (the plan's swept footprint grown by Z_R, a convex polygon, m) and the
+    guarded opening's corridor (x0, x1, y_rs, y_rs + core stop distance), as ssm_design.py builds them."""
+    des = des or ssm.Design()
+    rs = SD.hull(SD.swept_footprint(S3A_X, BASE, reach_json))
+    ang = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    rs = SD.hull((rs[:, None, :] + des.z_r / 1e3 * np.stack([np.cos(ang), np.sin(ang)], 1)[None]).reshape(-1, 2))
+    lo, hi = rs.min(0), rs.max(0)
+    return rs, (lo[0], hi[0], hi[1], hi[1] + des.distance(1.0) / 1e3)
+
+
+def zone_of(xy, variant, corridor, des=None, shrink=1.0, warning=True):
+    """The field a person at xy (m, world) is in: 2 stop, 1 slowdown, 0 clear (run()'s rule, one sample)."""
+    des = des or ssm.Design()
+    D_stop = shrink * (des.distance(1.0) if variant == 'core' else des.distance(REDUCED)) / 1e3
+    D_slow = des.slowdown_distance(REDUCED) / 1e3
+    in_x = corridor[0] - 0.1 <= xy[0] <= corridor[1] + 0.1
+    depth = xy[1] - 0.1 - corridor[2]
+    if in_x and depth < D_stop:
+        return 2
+    if in_x and depth < D_slow and (variant == 'network' or warning):
+        return 1
+    return 0
+
+
 def person_path(scenario, y_fence, T):
     """Person position (x, y) over time, and walking speed K."""
     K = ssm.K_APPROACH / 1e3
@@ -149,12 +174,8 @@ def main():
     ap.add_argument('--out', type=Path, default=REPO / 'data/safety/ssm_sim.json')
     a = ap.parse_args()
     des = ssm.Design()
-    fp = SD.swept_footprint(S3A_X, BASE, a.reach)
-    rs = SD.hull(fp)
-    ang = np.linspace(0, 2 * np.pi, 48, endpoint=False)
-    rs = SD.hull((rs[:, None, :] + des.z_r / 1e3 * np.stack([np.cos(ang), np.sin(ang)], 1)[None]).reshape(-1, 2))
-    lo, hi = rs.min(0), rs.max(0)
-    corridor = (lo[0], hi[0], hi[1], hi[1] + des.distance(1.0) / 1e3)
+    rs, corridor = geometry(a.reach)
+    hi = rs.max(0)
     track = plan_track(a.reach)
     pts_fn = robot_points_fn()
     results = []
