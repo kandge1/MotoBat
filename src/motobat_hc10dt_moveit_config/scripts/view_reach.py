@@ -96,6 +96,7 @@ PAD = 0.05                 # m keep-out around the module, every side but the bo
 # the belt runs). The conveyor runs along the module's length; at the station a
 # lift-and-locate raises the pallet CONVEYOR_LIFT off the belt (A). None = no conveyor.
 CONVEYOR_LIFT = None       # m, set by --conveyor-lift
+BAND = None                # m, set by --band: keep-out walls across the line at +-BAND from the stop
 ACCEL_SCALE = 1.0          # set by --accel-scale: multiplies the assumed joint accelerations (2.7)
 CONVEYOR_LEN = 3.0         # m of line drawn and checked, centred on the station (A)
 CONVEYOR_RAIL = 0.04       # m of frame each side of the pallet (A)
@@ -230,6 +231,13 @@ def scene_boxes(T_mb, floor, pad=PAD, mount='floor'):
         top = -PALLET_T - CONVEYOR_LIFT
         out.append(('conveyor', (CONVEYOR_LEN, pw + 2 * CONVEYOR_RAIL, CONVEYOR_H),
                     (0, 0, top - CONVEYOR_H / 2)))
+    if BAND is not None:
+        # Range limits along the line (refine pass, 29 Nov): two walls, 0.2 m thick, floor to ceiling,
+        # whose inner faces are BAND from the stop. OMPL transits otherwise swung the arm up to 1.29 m
+        # upstream, wider than any sweep (+-0.86 m), and that set the cell's spacing. A robot's safety
+        # unit would enforce the same box as a cube limit (Yaskawa FSU).
+        for name, sgn in (('band_up', -1), ('band_down', 1)):
+            out.append((name, (0.2, 6.0, 6.0), (sgn * (BAND + 0.1), 0, 0)))
     if mount == 'ceiling':
         out.append(('mount_plate', (PEDESTAL, PEDESTAL, 0.2), (bx, by, bz + 0.105)))
     elif bz + floor - 0.005 > 0.01:
@@ -892,6 +900,8 @@ def main():
     ap.add_argument('--conveyor-lift', type=float, default=None, metavar='M',
                     help='add the placeholder conveyor along the module, the pallet lifted M off '
                          'its belt at the station (e.g. 0.05); default: no conveyor')
+    ap.add_argument('--band', type=float, default=None, metavar='M',
+                    help='keep every planned move within +-M of the stop along the line (two keep-out walls)')
     ap.add_argument('--keep-paths', action='store_true',
                     help='store every view\'s joint path, for show_view_plan.py')
     ap.add_argument('--plan', action='store_true',
@@ -903,8 +913,9 @@ def main():
     ap.add_argument('--no-launch', action='store_true', help='use an already running move_group')
     a = ap.parse_args()
 
-    global CONVEYOR_LIFT, ACCEL_SCALE
+    global CONVEYOR_LIFT, ACCEL_SCALE, BAND
     CONVEYOR_LIFT = a.conveyor_lift
+    BAND = a.band
     ACCEL_SCALE = a.accel_scale
     if a.plan:
         if not a.base:
@@ -995,7 +1006,7 @@ def main():
                 entry['legs_by'] = dict(LEG_KIND)
                 entry['accel_scale'] = ACCEL_SCALE
             json.dump({'floor': a.floor, 'run_up': RUN_UP, 'module': MODULE, 'pad': a.pad,
-                       'conveyor_lift': a.conveyor_lift,
+                       'conveyor_lift': a.conveyor_lift, 'band': a.band,
                        'mount': a.mount, 'pallet_margin': PALLET_MARGIN, 'results': results},
                       open(out / 'reach.json', 'w'), indent=1)
     finally:

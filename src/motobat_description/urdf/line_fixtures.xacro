@@ -7,12 +7,16 @@
 
     conveyor              belt + frame, 0.281 m wide, top 0.830 m (2.5's placeholder: the pallet
                           rides 50 mm skids under its 20 mm plate; lifted 50 mm at each stop)
-    S2 gate               two posts and a beam, the Ranger3 under it (inspection_line.sdf)
+    S2 gate               two posts and a beam, the Ranger3 under it (inspection_line.sdf); the
+                          same gate before S3b and S3c (g3b_, g3c_; refine group 4)
     S3a/b/c frames        portal across the line: posts outside the HC10DT's swept envelope
                           (y -1.635 .. +1.160 m), beam at 2.45-2.55 m above everything it sweeps
                           (z max 2.32), a 0.2 m drop column to the hung base (moving links come no
                           nearer than 0.33 m to the mount axis above the mount plane;
-                          line_envelope.py over 2.5's plan)
+                          line_envelope.py over 2.5's plan). Refine group 4: held inside +-0.9 m
+                          along the line, the transits climb instead (recorded z max 2.61, y down to
+                          -1.51) but pass beside the 0.1 m beam, not over it: nearest approach to any
+                          part of a cell's own frame 156 mm (executed_envelopes.py, recorded run)
     S4b laser enclosure   ISO 11553 cell round the GP25: two end walls with a pallet opening each
                           (a laser-rated roller shutter closes it while the beam is live; 3.5b),
                           two side walls, a roof. The -y side wall carries the interlocked
@@ -53,6 +57,8 @@
   <xacro:macro name="line_fixtures">
     <xacro:conveyor_fixture/>
     <xacro:gate_fixture/>
+    <xacro:gate_fixture prefix="g3b_" x="${gate_s3b_x}"/>
+    <xacro:gate_fixture prefix="g3c_" x="${gate_s3c_x}"/>
     <xacro:s1_fixtures/>
     <xacro:inspector_frame tag="s3a" x="${s3a_datum_x}"/>
     <xacro:inspector_frame tag="s3b" x="${s3b_datum_x}"/>
@@ -69,15 +75,17 @@
                        z0="${belt_top - 0.10}" z1="${belt_top}" material="belt_black"/>
   </xacro:macro>
 
-  <!-- S2 line-scan gate (inspection_line.sdf): posts at y +-0.30, beam 1.60-1.66 m -->
-  <xacro:macro name="gate_fixture">
-    <xacro:fixture_box name="gate_post_l" x0="${gate_x-0.03}" x1="${gate_x+0.03}" y0="0.27" y1="0.33"
+  <!-- line-scan gate (inspection_line.sdf): posts at y +-0.30, beam 1.60-1.66 m. S2 keeps the
+       unprefixed names (Gazebo world, layout_check); the gates before S3b and S3c are prefixed g3b_ and
+       g3c_ (not s3b_: they are not that cell's fixtures and its MoveIt scene does not carry them). -->
+  <xacro:macro name="gate_fixture" params="prefix:='' x:=${gate_x}">
+    <xacro:fixture_box name="${prefix}gate_post_l" x0="${x-0.03}" x1="${x+0.03}" y0="0.27" y1="0.33"
                        z0="0" z1="1.60" material="frame_grey"/>
-    <xacro:fixture_box name="gate_post_r" x0="${gate_x-0.03}" x1="${gate_x+0.03}" y0="-0.33" y1="-0.27"
+    <xacro:fixture_box name="${prefix}gate_post_r" x0="${x-0.03}" x1="${x+0.03}" y0="-0.33" y1="-0.27"
                        z0="0" z1="1.60" material="frame_grey"/>
-    <xacro:fixture_box name="gate_beam" x0="${gate_x-0.03}" x1="${gate_x+0.03}" y0="-0.33" y1="0.33"
+    <xacro:fixture_box name="${prefix}gate_beam" x0="${x-0.03}" x1="${x+0.03}" y0="-0.33" y1="0.33"
                        z0="1.60" z1="1.66" material="frame_grey"/>
-    <xacro:fixture_box name="gate_ranger3" x0="${gate_x-0.03}" x1="${gate_x+0.03}" y0="-0.05" y1="0.05"
+    <xacro:fixture_box name="${prefix}gate_ranger3" x0="${x-0.03}" x1="${x+0.03}" y0="-0.05" y1="0.05"
                        z0="1.51" z1="1.60" material="frame_grey"/>
   </xacro:macro>
 

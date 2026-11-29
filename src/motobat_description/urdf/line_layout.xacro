@@ -31,6 +31,13 @@
   layout_check.py with its stops option (on the expanded line URDF) confirms every pair is still
   >= 0.10 m apart (it would otherwise have moved every stop ~15 mm upstream). S4a moved 2 mm and
   S3b..S5 4 mm downstream for that: the GP4's envelope grew ~1 mm on its collision-free branches.
+  29 Nov (refine pass, group 4): the gates before S3b and S3c, which the chosen plan (2.9 variant
+  s1) credits and line_cycle.py had only in its timing. Each sits mid-way in the free slot left once
+  the HC10DT's transits were held inside +-0.9 m of its stop (view_reach.py with its band option at 0.9: range limits
+  in the planning scene; a cube limit in the robot's safety unit): S4a's recorded envelope (3.839)
+  to S3b's band (4.208), and the S4b enclosure's downstream wall face (7.125) to S3c's band (7.494).
+  Both 0.369 m slots leave ~0.15 m either side of a 0.06 m gate. Checked by executed_envelopes.py
+  on joint states recorded from the line run.
 -->
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
 
@@ -42,8 +49,10 @@
   <xacro:property name="gate_x"      value="0.659"/>   <!-- S2: fixed line-scan gate, passed through -->
   <xacro:property name="s3a_datum_x" value="1.957"/>   <!-- HC10DT, pre-carrier -->
   <xacro:property name="s4a_datum_x" value="3.672"/>   <!-- GP4 places the busbar carrier -->
+  <xacro:property name="gate_s3b_x"  value="4.024"/>   <!-- line-scan gate before S3b (refine group 4) -->
   <xacro:property name="s3b_datum_x" value="5.108"/>   <!-- HC10DT, pre-weld -->
   <xacro:property name="s4b_datum_x" value="6.696"/>   <!-- GP25 welds (laser enclosure) -->
+  <xacro:property name="gate_s3c_x"  value="7.310"/>   <!-- line-scan gate before S3c (refine group 4) -->
   <xacro:property name="s3c_datum_x" value="8.394"/>   <!-- HC10DT, post-weld -->
   <xacro:property name="s5_datum_x"  value="10.119"/>   <!-- GP4 places CMC and cover -->
 

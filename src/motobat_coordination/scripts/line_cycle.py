@@ -10,10 +10,10 @@ runs on the wall clock at the conveyor speed; every job runs on its arm through 
 or controller (station_server.py), so stations work at the same time on different pallets. The
 pallets are broadcast on TF (pallet_<n>, under world) for RViz.
 
-Line-scan gates: S2 (gate_x in line_layout.xacro) before S3a, and one at the same distance before
-S3b and S3c. The chosen inspection plan (2.9 variant s1, user 26 Nov) credits a fixed line-scan pass
+Line-scan gates: S2 (gate_x in line_layout.xacro) before S3a, gate_s3b_x before S3b, gate_s3c_x
+before S3c. The chosen inspection plan (2.9 variant s1, user 26 Nov) credits a fixed line-scan pass
 at every stage (module_spec.md §11: "S2 and S3 inspect the same module at the same stage"); the
-layout (3.0) has only S2 so far, so those two gates are in the timing, not yet in the URDF.
+last two are in the URDF since refine group 4 (before that, only in this timing, at S2's distance).
 
 Then the same rules are replayed in machine time with each job's measured motion + process time
 (the time a real line would take: a production robot replays taught paths, it does not plan between
@@ -51,8 +51,7 @@ def layout():
     prop = {m.group(1): float(m.group(2)) for m in re.finditer(r'name="(\w+)"\s+value="([-\d.]+)"', text)}
     stops = [(st, prop[f'{st}_datum_x']) for st in ORDER]
     pallet_top = prop.get('pallet_top_z', 0.9)
-    lead = prop['s3a_datum_x'] - prop['gate_x']          # S2 sits this far before S3a; the same before S3b, S3c
-    gates = [prop['gate_x'], prop['s3b_datum_x'] - lead, prop['s3c_datum_x'] - lead]
+    gates = [prop['gate_x'], prop['gate_s3b_x'], prop['gate_s3c_x']]
     return stops, gates, pallet_top
 
 

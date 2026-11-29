@@ -161,7 +161,7 @@ def main():
     rows = []
     print(f'S3a, {STAGE} plan; reach limit C + Z_S = {(des.C + des.z_s) / 1e3:.3f} m; T_R {des.t_r * 1e3:.0f} ms, T_S {des.t_s_full} s')
     print('| scenario | variant | SAFE | margin (live / numpy) | crossing -> factor drops | crossing -> at rest | '
-          'closest to a link | job s (empty aisle 36.6) |')
+          'closest to a link | job s (empty aisle 38.1: the banded plan, line run 29 Nov) |')
     print('|---|---|---|---|---|---|---|---|')
     for scenario, variant, shrink, warning in RUNS[:a.runs]:
         sup = subprocess.Popen([sys.executable, str(HERE / 'ssm_supervisor.py'), '--variant', variant, '--shrink', str(shrink)]

@@ -12,7 +12,7 @@ acceptance-check code, so a cycle time here is the same motion the checks measur
             end (placer_check.run_parts, layout 'gp7', home_each=False, as 3.2's cycle; nominal
             places: the 3.4 vision loop is not in the line run, its measurement takes ~70 ms a cell)
   s3a/b/c   HC10DT: the stage's inspection plan (task 2.9, variant s1 'arm filling the fixed pass's
-            gaps', data/reach/p29_s1_fixed/reach.json) flown as one trajectory through the cell's own
+            gaps', re-planned inside +-0.9 m range limits: data/reach/p29_s1_fixed_band) flown as one trajectory through the cell's own
             controller (motobat_bringup line_demo.build: transit legs as planned, sweeps at their
             capture speed, snapshots held). The trajectory is checked point by point against the
             cell's model (its overhead frame and the conveyor, new in inspector_config) on start.
@@ -60,7 +60,7 @@ import welder_check as W  # noqa: E402
 import line_demo as LD  # noqa: E402
 
 ROOT = Path(os.environ.get('MOTOBAT_ROOT', HERE.parents[2]))
-REACH = ROOT / 'data/reach/p29_s1_fixed/reach.json'
+REACH = ROOT / 'data/reach/p29_s1_fixed_band/reach.json'   # the 2.9 plan re-planned with --band 0.9 (refine group 4)
 J6 = ('1_s', '2_l', '3_u', '4_r', '5_b', '6_t')
 S3_STAGE = {'s3a': 'pre_busbar', 's3b': 'pre_weld', 's3c': 'post_weld'}
 

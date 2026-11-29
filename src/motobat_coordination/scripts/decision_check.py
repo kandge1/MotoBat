@@ -16,8 +16,9 @@ Reported per setup and stage: right, escapes, false stops, holds; and the escape
 built on through the weld) prices the pre-weld decisions in welds: per setup, the bad seams (gap past
 weld_gap_ok) that a REWORK kept from being welded, and the ones a PASS let through; the same for the
 seams with lack_of_fusion or burn_through, which no sensor sees after the weld. Cases where a busbar
-settled tipped against its carrier (> TIPPED_MRAD; 16 of 125 damaged cases sit at 72-85 mrad, the rest
-<= 9 mrad: a defectgen settle artifact, 27 Nov) are counted apart, not credited.
+settled tipped against its carrier (> TIPPED_MRAD; 16 of 125 damaged cases, all busbar 0, sit at 72-85 mrad,
+the rest <= 9 mrad) are counted apart, not credited: busbar 0's edge caught on the carrier tab with 0.05 mm
+clearance (fixlist F2, a CAD fix in Fusion; first taken here for a settle artifact, corrected 29 Nov).
 """
 import argparse
 import json
@@ -25,7 +26,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-TIPPED_MRAD = 20.0     # busbar tilt beyond its carrier's: above this the case is a settle artifact
+TIPPED_MRAD = 20.0     # busbar tilt beyond its carrier's: above this, busbar 0 is on F2's carrier tab
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import line_rules as R  # noqa: E402
@@ -103,7 +104,7 @@ def main():
                   f'{cr["prevented_seams"]} bad seams ({cr["prevented_hidden"]} hidden) off {cr["prevented_modules"]} modules; '
                   f'a pass let {cr["welded_seams"]} through ({cr["welded_hidden"]} hidden) on {cr["welded_modules"]} modules; '
                   f'{cr["stopped_harmless"]} in-spec stops had no weld consequence; {cr["tipped"]} cases left out (busbar tipped > '
-                  f'{TIPPED_MRAD:.0f} mrad: settle artifact)')
+                  f'{TIPPED_MRAD:.0f} mrad: fixlist F2, the carrier tab)')
         for o in ('escape', 'false_stop', 'hold', 'welded'):
             for e in examples[(setup, o)]:
                 print(f'   {o}: {e}')

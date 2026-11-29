@@ -51,7 +51,7 @@ import line_envelope as L  # noqa: E402
 import line_demo as LD  # noqa: E402
 import line_model as M  # noqa: E402
 
-REACH = REPO / 'data/reach/p29_s1_fixed/reach.json'
+REACH = REPO / 'data/reach/p29_s1_fixed_band/reach.json'   # as station_server.py flies it
 F_QS, F_TR, K_HAND = 140.0, 280.0, 75000.0      # N, N, N/m (back of hand; S via Svarny et al.)
 MASS_TOTAL, MASS_BASE, PAYLOAD = 48.0, 6.766, 2.7
 STAGES = {'s3a': 'pre_busbar', 's3b': 'pre_weld', 's3c': 'post_weld'}

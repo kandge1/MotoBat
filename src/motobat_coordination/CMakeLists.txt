@@ -6,7 +6,7 @@ find_package(ament_cmake REQUIRED)
 install(PROGRAMS scripts/s1_station.py scripts/correction_node.py scripts/loop_controller.py scripts/loop_report.py
         scripts/latency_report.py scripts/latency_bench.py scripts/line_rules.py scripts/line_decision.py
         scripts/decision_check.py scripts/decision_replay.py scripts/line_check.py scripts/station_server.py
-        scripts/line_model.py scripts/line_cycle.py
+        scripts/line_model.py scripts/line_cycle.py scripts/record_joint_states.py
         DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 

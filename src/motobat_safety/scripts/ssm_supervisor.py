@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE))
 import ssm  # noqa: E402
 import ssm_sim as SS  # noqa: E402
 
-REACH = SS.REPO / 'data/reach/p29_s1_fixed/reach.json'      # the plan S3a flies on the line (station_server.py)
+REACH = SS.REPO / 'data/reach/p29_s1_fixed_band/reach.json'  # the plan S3a flies on the line (station_server.py)
 RATE_HZ = 100.0
 
 

@@ -23,9 +23,10 @@ def _nodes(context):
     lc = lambda n: LaunchConfiguration(n).perform(context)  # noqa: E731
     station = Node(package='motobat_coordination', executable='s1_station.py', output='screen',
                    parameters=[{'seed': int(lc('seed')), 'image_mode': lc('image_mode'),
+                                'pipeline': lc('pipeline').lower() == 'true',
                                 'image_reliable': lc('image_reliable').lower() == 'true'}])
     loop = Node(package='motobat_coordination', executable='correction_node.py', output='screen',
-                parameters=[{'modules': int(lc('modules')), 'gains': [float(v) for v in yaml.safe_load(lc('gains'))],
+                parameters=[{'modules': int(lc('modules')), 'pipeline': lc('pipeline').lower() == 'true', 'gains': [float(v) for v in yaml.safe_load(lc('gains'))],
                              'label': lc('label'), 'out': lc('out')}])
     acts = [TimerAction(period=8.0, actions=[station]), TimerAction(period=10.0, actions=[loop]),
             RegisterEventHandler(OnProcessExit(target_action=loop, on_exit=[EmitEvent(event=Shutdown())]))]
@@ -46,6 +47,7 @@ def generate_launch_description():
         DeclareLaunchArgument('label', default_value='run'),
         DeclareLaunchArgument('out', default_value=os.path.join(os.getcwd(), 'data/loop')),
         DeclareLaunchArgument('seed', default_value='0'),
+        DeclareLaunchArgument('pipeline', default_value='true', description='measure cell k while cell k+1 is picked (refine group 4)'),
         DeclareLaunchArgument('use_rviz', default_value='false'),
         DeclareLaunchArgument('bag', default_value='', description='record the latency topics to this rosbag2 path'),
         DeclareLaunchArgument('image_mode', default_value='roi', description='roi | full (a 10 MB frame)'),
