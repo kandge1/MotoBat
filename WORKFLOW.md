@@ -600,6 +600,83 @@ ros2 launch motobat_bringup inspector_gazebo.launch.py world:=line
 # 25 Nov, post-weld: fixed pass 4.3 s, index 1.2 s, arm 54.1 s flown = planned; both clouds
 # within 0.13 mm (95 %) of the module mesh. Blue = gate cloud (tops only), orange = arm (walls too).
 
+## Phase 3: the assembly line on ROS (tasks 3.0-3.7, mock hardware, no Gazebo) ##
+# All seven arms planned by MoveIt and driven by ros2_control mock hardware:
+#   S1 GP7 cells -> S2 gate -> S3a HC10DT -> S4a GP4 carrier -> gate -> S3b HC10DT
+#   -> S4b GP25 weld (laser enclosure) -> gate -> S3c HC10DT -> S5 GP4 CMC + cover
+# The arms really move and really plan. The S3 inspection flights are motion only: the
+# scans and detection are Phase 1's defectgen, run offline. Only S1's cameras measure on ROS.
+# Everything runs from the MotoBat-arm folder with SYSTEM python (no venv) and the build:
+cd ~/projects/MotoBat-arm && source motobat_env.sh && source install/local_setup.bash
+colcon build --symlink-install          # once, and after changing a CMakeLists, launch or URDF
+# Pick a ROS_DOMAIN_ID that no other run is using (export ROS_DOMAIN_ID=77), and cap the
+# memory of every launch and job (the line is ~1 GB, a job a few hundred MB):
+#   systemd-run --user --scope -p MemoryMax=10G <command>
+# move_group exits with -11 (segfault) when you Ctrl-C it: harmless.
+
+# One station alone, in RViz (Terminal 1), then its check (Terminal 2, PASS/FAIL at the end):
+ros2 launch motobat_gp7_moveit_config demo.launch.py            # S1 GP7 (use_rviz:=false headless)
+ros2 run motobat_gp7_moveit_config placer_check.py              #   12 cells + end plates, every pose
+ros2 run motobat_gp7_moveit_config s1_vision_cycle.py           #   with the two cameras (--seed, --out)
+ros2 launch motobat_gp4_moveit_config demo.launch.py station:=s4a   # or station:=s5
+ros2 run motobat_gp4_moveit_config gp4_check.py --station s4a
+ros2 launch motobat_gp25_moveit_config demo.launch.py           # S4b GP25 + laser scanner
+ros2 run motobat_gp25_moveit_config welder_check.py             #   24 holds, scanner times
+
+# The whole line in one ROS graph (task 3.7). Terminal 1:
+ros2 launch motobat_bringup line.launch.py jobs:=true rviz:=true
+#   stations:=s1,s3a     only these (comma list; default all seven)
+#   jobs:=true           a StationJob action server per station (needed by line_cycle)
+#   rviz:=true           RViz on the whole line
+# Terminal 2, once every move_group is up (~10 s; `ros2 action list` shows /<st>/station_job):
+ros2 run motobat_coordination line_check.py          # controllers, TF = line model, all arms jog at once
+ros2 run motobat_coordination line_cycle.py --pallets 2 --out data/line/cycle.json
+#   --pallets N          pallets run live through all seven stations (~4.5 min wall each)
+#   --replay-pallets 12  then the same rules in machine time, from the measured job times
+# Prints the line cycle per module at 18 and 12 m/min against the 59 s takt, the bottleneck and
+# each station's share. 29 Nov: 57.3 s at 18 m/min, bottleneck S3c 53.7 s.
+# The S3 cells fly data/reach/p29_s1_fixed_band/reach.json (2.9's plan, transits held within
+# +-0.9 m of the stop). After a fresh clone, make it (system python, ~2 min; needs 2.9's
+# data/plan29, see "Minimum-time inspection plan" above):
+/usr/bin/python3 src/motobat_hc10dt_moveit_config/scripts/view_reach.py --coverage data/plan29/s1/arm_fixed \
+    --base 0 0.30 1.10 --mount ceiling --pad 0.10 --conveyor-lift 0.05 --plan --keep-paths --band 0.9 \
+    --out data/reach/p29_s1_fixed_band
+
+# Layout: is every station far enough from the next? (3.0; light, no ROS graph needed)
+xacro src/motobat_description/urdf/motobat_line.urdf.xacro -o /tmp/line.urdf
+/usr/bin/python3 src/motobat_description/scripts/layout_check.py --verify /tmp/line.urdf   # no link in a fixture
+/usr/bin/python3 src/motobat_description/scripts/layout_check.py --plot data/layout/line_layout.png
+# ...and on what the arms really did: record the line while line_cycle runs (Terminal 3,
+# stop it with Ctrl-C after line_cycle ends; it saves on Ctrl-C or SIGTERM), then sweep:
+ros2 run motobat_coordination record_joint_states.py --out data/layout/executed.npz
+/usr/bin/python3 src/motobat_description/scripts/executed_envelopes.py --urdf /tmp/line.urdf
+# PASS = every neighbour >= 0.10 m apart and no arm near another station's fixtures.
+
+# The S1 closed loop (3.4, 3.6): place a cell, measure it, correct the next. One terminal,
+# stops by itself, writes data/loop/<label>.json (~10 min for 3 modules):
+ros2 launch motobat_coordination s1_loop.launch.py gains:="[0.5,0.5,0.5]" modules:=3 label:=closed_k05
+#   gains:="[0,0,0]"     open loop            seed:=N      another random draw
+#   pipeline:=false      measure inside each placement (default true: while the next is picked)
+#   bag:=data/latency/run1   record the latency topics (rosbag2, MCAP), then:
+ros2 run motobat_coordination latency_report.py data/latency/run1
+ros2 run motobat_coordination loop_report.py data/loop/open.json data/loop/closed_k05.json --plot data/loop/loop.png
+# RMW and QoS bench (two processes; --best-effort, --size, --count): latency_bench.py --role pub|sub
+
+# Reject / rework decisions on the 1.7 dataset (3.4 refine; reads ~/projects/MotoBat/data/dataset):
+ros2 run motobat_coordination decision_check.py              # --credit data/decision/weld_counterfactual.json
+
+# Safety (3.5, 3.5b; numpy, no ROS graph unless marked):
+ros2 run motobat_safety ssm_design.py --cell s3a --plot data/safety/ssm_design.png   # scanner fields
+ros2 run motobat_safety ssm_sim.py --reach data/reach/p29_s1_fixed_band/reach.json --plot data/safety/ssm_sim.png
+ros2 run motobat_safety laser_interlock.py                   # laser door/shutter logic, all event sequences
+ros2 run motobat_safety pl_estimate.py                       # ISO 13849-1 performance level estimate
+ros2 run motobat_safety pfl_compare.py --cycle data/line/cycle.json   # force limiting vs SSM, line cycle
+# SSM live on ROS (S3a slows and stops on its path when a simulated person walks in):
+ros2 launch motobat_bringup line.launch.py stations:=s3a jobs:=true      # Terminal 1
+ros2 run motobat_safety ssm_live.py                                      # Terminal 2, 7 runs, ~6 min
+# Tests (light): with ROS sourced, the launch_testing plugin must be off
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 /usr/bin/python3 -m pytest -q src/motobat_coordination/test src/motobat_safety/test
+
 ## If RViz shows old markers or an old point cloud ##
 # Something from an earlier run is still publishing. Find it and stop it.
 pgrep -af "show_module.py|show_scan.py"
