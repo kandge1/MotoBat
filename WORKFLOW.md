@@ -614,6 +614,27 @@ colcon build --symlink-install          # once, and after changing a CMakeLists,
 #   systemd-run --user --scope -p MemoryMax=10G <command>
 # move_group exits with -11 (segfault) when you Ctrl-C it: harmless.
 
+# THE EASY WAY: one station at a time, with RViz, and its test (tools/station.py). One terminal,
+# no sourcing needed (it loads the ROS environment itself); Ctrl-C stops everything it started.
+python3 tools/station.py s3c                      # watch the post-weld inspection flight
+python3 tools/station.py s1                       # 12 cells + 2 end plates (~2.5 min with planning)
+python3 tools/station.py s1 --loop --modules 2    # the camera closed loop (K 0.5); --gains 0 0 0 = open
+python3 tools/station.py s2 --stage pre_busbar    # the fixed gate: scan + detect a module, scored (venv)
+python3 tools/station.py s3b --scan               # flight, then scan + detect through S3b's plan (~5 min, 8 GB)
+python3 tools/station.py s4a                      # busbar carrier
+python3 tools/station.py s4b --interlock          # the welds (beam drawn in RViz), then the laser interlock check
+python3 tools/station.py s5                       # CMC and cover
+python3 tools/station.py line --pallets 2         # all seven stations, pallets indexed through (assembly only)
+#   --no-rviz headless   --repeat N   --mem 10G   --domain 77   (python3 tools/station.py -h for all)
+#   logs: data/stations/<station>/
+# One station per command (a | between two is a shell pipe, not "or").
+# RViz shows the whole line's equipment (conveyor, the three gates, frames, laser enclosure), a pallet
+# parked at the station with the module as it arrives (and as it leaves once the job succeeds), the arm,
+# and in green, half see-through, the parts its planning scene holds. S4b draws the beam and the welds.
+# The module is a clean defectgen module (data/stations/module_clean, made once, ~20 s) cut to ~22k
+# triangles for display by tools/module_meshes.py; scanning always uses the full meshes.
+# The S3 flights are motion only: their scans and detection are defectgen's (--scan), offline.
+
 # One station alone, in RViz (Terminal 1), then its check (Terminal 2, PASS/FAIL at the end):
 ros2 launch motobat_gp7_moveit_config demo.launch.py            # S1 GP7 (use_rviz:=false headless)
 ros2 run motobat_gp7_moveit_config placer_check.py              #   12 cells + end plates, every pose
@@ -627,7 +648,9 @@ ros2 run motobat_gp25_moveit_config welder_check.py             #   24 holds, sc
 ros2 launch motobat_bringup line.launch.py jobs:=true rviz:=true
 #   stations:=s1,s3a     only these (comma list; default all seven)
 #   jobs:=true           a StationJob action server per station (needed by line_cycle)
-#   rviz:=true           RViz on the whole line
+#   rviz:=true           RViz: every started station's arm and planning scene, the line's equipment
+#                        and the pallets line_cycle moves (line_scene.py)
+#   park:=s3a            with rviz: a pallet and module parked at these stations' stops
 # Terminal 2, once every move_group is up (~10 s; `ros2 action list` shows /<st>/station_job):
 ros2 run motobat_coordination line_check.py          # controllers, TF = line model, all arms jog at once
 ros2 run motobat_coordination line_cycle.py --pallets 2 --out data/line/cycle.json

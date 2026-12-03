@@ -72,12 +72,14 @@ def wrist_load():
 HOLDS = [(k, +1) for k in range(12)] + [(k, -1) for k in reversed(range(12))]   # a snake: one row out, one back
 
 
-def run_welds(n, x0, top, dwell_s=DWELL_S, log=print, hold=False):
+def run_welds(n, x0, top, dwell_s=DWELL_S, log=print, hold=False, on_hold=None):
     """The 24 weld holds and home, executed. hold=True also waits dwell_s at each hold in real time (the
-    line's station server: the arm really stands still while the scanner draws). Returns (ok, motion s,
-    dwell s, OMPL fallbacks, worst focus error mm, moves). (Moved out of main(), 29 Nov.)"""
+    line's station server: the arm really stands still while the scanner draws). on_hold(i, p, laser_on)
+    is called around each hold's dwell (i = 0..23, p = the weld point in world, m): the station server
+    draws the beam with it (3 Dec). Returns (ok, motion s, dwell s, OMPL fallbacks, worst focus error mm,
+    moves). (Moved out of main(), 29 Nov.)"""
     total, ompl, worst_mm, ok, moves = 0.0, 0, 0.0, True, 0
-    for k, s in HOLDS:
+    for i, (k, s) in enumerate(HOLDS):
         p = (x0 + (k - 5.5) * 0.028, s * 0.0575, top + WELD_Z)
         good, dur, err, bad = n.go(p, YAW, 'PTP')
         how = 'PTP'
@@ -88,8 +90,12 @@ def run_welds(n, x0, top, dwell_s=DWELL_S, log=print, hold=False):
         moves += 1
         worst_mm = max(worst_mm, err if np.isfinite(err) else np.inf)
         ok &= good
+        if on_hold and good:
+            on_hold(i, p, True)
         if hold:
             time.sleep(dwell_s)
+        if on_hold and good:
+            on_hold(i, p, False)
         if not good or how != 'PTP':
             log(f'  weld {k + 1:2d}{"+" if s > 0 else "-"}  {how}  {dur:.2f} s  {"ok" if good else "FAIL"}')
     good, dur, jerr = n.go_joints(HOME)

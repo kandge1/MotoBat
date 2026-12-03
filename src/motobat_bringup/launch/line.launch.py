@@ -1,6 +1,6 @@
 """The whole line in one ROS graph: seven arms, one TF tree, mock hardware. (refine pass, 29 Nov)
 
-    ros2 launch motobat_bringup line.launch.py [stations:=s1,s3a,s3b,s3c,s4a,s4b,s5] [jobs:=false] [rviz:=false]
+    ros2 launch motobat_bringup line.launch.py [stations:=s1,s3a,s3b,s3c,s4a,s4b,s5] [jobs:=false] [rviz:=false] [park:=s3a] [module:=data/stations/module_clean]
 
 jobs:=true also starts each station's job server (motobat_coordination station_server.py:
 /<station>/station_job), which the line controller (line_cycle.py) drives.
@@ -97,6 +97,50 @@ def station_nodes(st):
     ]
 
 
+NAMES = {'s1': 'S1 GP7', 's3a': 'S3a HC10DT', 's3b': 'S3b HC10DT', 's3c': 'S3c HC10DT', 's4a': 'S4a GP4',
+         's4b': 'S4b GP25', 's5': 'S5 GP4'}
+
+
+def rviz_config(stations):
+    """line.rviz with one robot model and one planning scene per station started (an unstarted one
+    would only show an error). Description names are absolute: the MoveIt display ignores its
+    namespace field for them (2 Dec). Written to ~/.cache/motobat/line/line.rviz."""
+    import yaml
+    cfg = yaml.safe_load((_share('motobat_bringup') / 'rviz/line.rviz').read_text())
+    keep = []
+    for d in cfg['Visualization Manager']['Displays']:
+        if d.get('Class') == 'motobat/station':        # the template entry, one per station
+            for st in stations:
+                keep.append({'Class': 'rviz_default_plugins/RobotModel', 'Enabled': True, 'Name': NAMES[st],
+                             'Alpha': 1, 'Collision Enabled': False, 'Visual Enabled': True,
+                             'Description Source': 'Topic', 'Description File': '', 'TF Prefix': '',
+                             'Update Interval': 0, 'Value': True,
+                             'Description Topic': {'Depth': 5, 'Durability Policy': 'Transient Local',
+                                                   'History Policy': 'Keep Last', 'Reliability Policy': 'Reliable',
+                                                   'Value': f'/{st}/robot_description'}})
+                keep.append({'Class': 'moveit_rviz_plugin/PlanningScene', 'Enabled': True,
+                             'Name': f'{NAMES[st]}: parts it placed (planning scene)', 'Value': True,
+                             'Move Group Namespace': f'/{st}', 'Robot Description': f'/{st}/robot_description',
+                             'Planning Scene Topic': f'/{st}/monitored_planning_scene',
+                             'Scene Geometry': {'Scene Alpha': 0.45, 'Scene Color': '50; 230; 50',
+                                                'Scene Display Time': 0.01, 'Show Scene Geometry': True},
+                             'Scene Robot': {'Show Robot Collision': False, 'Show Robot Visual': False}})
+        else:
+            keep.append(d)
+    cfg['Visualization Manager']['Displays'] = keep
+    if len(stations) == 1:                              # one station: start the camera on it, not the whole line
+        import re
+        text = (_share('motobat_description') / 'urdf/line_layout.xacro').read_text()
+        m = re.search(rf'name="{stations[0]}_datum_x"\s+value="([-\d.]+)"', text)
+        if m:
+            cfg['Visualization Manager']['Views']['Current'].update(
+                {'Distance': 2.6, 'Focal Point': {'X': float(m.group(1)), 'Y': -0.2, 'Z': 1.05}, 'Pitch': 0.45, 'Yaw': 1.25})
+    out = Path.home() / '.cache/motobat/line/line.rviz'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(yaml.safe_dump(cfg, sort_keys=False))
+    return str(out)
+
+
 def _launch(context):
     stations = [s.strip() for s in LaunchConfiguration('stations').perform(context).split(',') if s.strip()]
     nodes = [n for st in stations for n in station_nodes(st)]
@@ -104,8 +148,17 @@ def _launch(context):
         nodes += [Node(package='motobat_coordination', executable='station_server.py', arguments=[st],
                        name=f'{st}_station_server', output='log') for st in stations]
     if LaunchConfiguration('rviz').perform(context) == 'true':
+        # line.rviz: one robot model and one planning scene (the parts it places) per station, plus
+        # line_scene.py's markers: the whole line's equipment and the pallets line_cycle moves.
+        # (line_demo.rviz is the Gazebo demo's and shows nothing here: 2 Dec, every station's
+        # description is on /<st>/robot_description, not /robot_description.)
+        # The planning-scene boxes are drawn half see-through so the module meshes show inside them.
+        park = LaunchConfiguration('park').perform(context)
+        module = LaunchConfiguration('module').perform(context)
+        nodes.append(Node(package='motobat_bringup', executable='line_scene.py', output='log',
+                          arguments=(['--stops', park] if park else []) + (['--module', module] if module else [])))
         nodes.append(Node(package='rviz2', executable='rviz2', output='log',
-                          arguments=['-d', str(_share('motobat_bringup') / 'rviz/line_demo.rviz')]))
+                          arguments=['-d', rviz_config(stations)]))
     return nodes
 
 
@@ -114,4 +167,7 @@ def generate_launch_description():
         DeclareLaunchArgument('stations', default_value=','.join(ALL), description='comma-separated subset of ' + ','.join(ALL)),
         DeclareLaunchArgument('rviz', default_value='false'),
         DeclareLaunchArgument('jobs', default_value='false', description='also start the station job servers'),
+        DeclareLaunchArgument('park', default_value='', description='with rviz: park a pallet and module at these stations\' stops (comma list)'),
+        DeclareLaunchArgument('module', default_value='', description='with rviz: a defectgen --out folder with vis/ meshes '
+                              '(tools/module_meshes.py) drawn on the pallets; empty = a plain box'),
         OpaqueFunction(function=_launch)])

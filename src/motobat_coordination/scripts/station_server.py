@@ -18,7 +18,10 @@ acceptance-check code, so a cycle time here is the same motion the checks measur
             cell's model (its overhead frame and the conveyor, new in inspector_config) on start.
             S3a: pre_busbar, S3b: pre_weld, S3c: post_weld.
   s4a       GP4: busbar carrier (gp4_check's parts, layout 'gp4a')
-  s4b       GP25: 24 weld holds with 0.25 s of scanning each (welder_check.run_welds, hold=True)
+  s4b       GP25: 24 weld holds with 0.25 s of scanning each (welder_check.run_welds, hold=True). For
+            RViz (/line/process, 3 Dec) each hold draws the beam from the scanner window to the focus,
+            a 'LASER ON' sign over the enclosure, and leaves a weld dot; the beam is a picture only
+            (the 1070 nm fibre laser is invisible, and its galvo pattern is defectgen's).
   s5        GP4: CMC, then cover (layout 'gp4b')
 
 The module as it reaches each floor station is in that station's planning scene for the job (the
@@ -27,6 +30,7 @@ trajectories (machine time, accelerations A); process_s for capture or scanning;
 planning. Not modelled: gripper close/open and vacuum times (A: 0), as in 3.1-3.3b.
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -47,6 +51,8 @@ from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
+from geometry_msgs.msg import Point
+from visualization_msgs.msg import Marker, MarkerArray
 
 from motobat_interfaces.action import StationJob
 
@@ -105,6 +111,8 @@ class Station(Node):
             self.mv = P.Check(group=group, tip=tip, joints=joints(st), touch=touch, name=f'{st}_job_moveit', ns=st)
             xyz = mount(st)
             self.x0, self.d = xyz[0], -xyz[1]
+            if st == 's4b':
+                self.proc = self.create_publisher(MarkerArray, '/line/process', 50)
         self.server = ActionServer(self, StationJob, 'station_job', self.execute, callback_group=ReentrantCallbackGroup())
         self.get_logger().info(f'{st} station server ready')
 
@@ -169,7 +177,9 @@ class Station(Node):
                 process = 0.0
                 if st == 's4b':
                     ok, motion, process, fallbacks, worst, moves = W.run_welds(self.mv, self.x0, self.top, hold=True,
-                                                                               log=self.get_logger().info)
+                                                                               log=self.get_logger().info,
+                                                                               on_hold=self.laser)
+                    self.laser(None, None, False)                          # the pallet leaves: clear the dots
                     placed, msg = [], f'24 holds, worst focus error {worst:.3f} mm'
                 else:
                     layout = {'s1': 'gp7', 's4a': 'gp4a', 's5': 'gp4b'}[st]
@@ -185,6 +195,50 @@ class Station(Node):
                                    f'{process:.2f} s ({res.wall_s:.1f} s wall; {res.fallbacks} OMPL); {msg}')
             (gh.succeed if ok else gh.abort)()
             return res
+
+    # -- S4b laser, drawn ------------------------------------------------------------------------
+    WINDOW = 0.3295             # m, the scanner's work distance: exit window to focus (line_tools.xacro, S)
+
+    def laser(self, i, p, on):
+        """run_welds' on_hold: beam and sign while the laser is on; a weld dot once hold i is done.
+        i None = clear every dot (end of the job)."""
+        arr = MarkerArray()
+        if on:
+            cone = Marker(ns='s4b_beam', id=0, type=Marker.TRIANGLE_LIST, action=Marker.ADD, frame_locked=True)
+            cone.header.frame_id = 's4b_focus'           # z out of the tool: the window is at -WINDOW
+            cone.pose.orientation.w = 1.0
+            cone.scale.x = cone.scale.y = cone.scale.z = 1.0
+            cone.color.r, cone.color.g, cone.color.b, cone.color.a = 1.0, 0.1, 0.05, 0.8
+            r, n = 0.018, 24                             # converging from the window, drawn 36 mm wide (the head's aperture is not published)
+            for k in range(n):
+                a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+                cone.points += [Point(), Point(x=r * math.cos(a0), y=r * math.sin(a0), z=-self.WINDOW),
+                                Point(x=r * math.cos(a1), y=r * math.sin(a1), z=-self.WINDOW)]
+            spot = Marker(ns='s4b_beam', id=1, type=Marker.SPHERE, action=Marker.ADD, frame_locked=True)
+            spot.header.frame_id = 's4b_focus'
+            spot.pose.orientation.w = 1.0
+            spot.scale.x = spot.scale.y = spot.scale.z = 0.016
+            spot.color.r, spot.color.g, spot.color.b, spot.color.a = 1.0, 0.95, 0.6, 0.95
+            sign = Marker(ns='s4b_beam', id=2, type=Marker.TEXT_VIEW_FACING, action=Marker.ADD, text='LASER\nON')
+            sign.header.frame_id = 'world'
+            sign.pose.position.x, sign.pose.position.y, sign.pose.position.z = float(self.x0) + 0.25, 0.45, 1.55
+            sign.pose.orientation.w = 1.0
+            sign.scale.z = 0.08
+            sign.color.r, sign.color.g, sign.color.b, sign.color.a = 1.0, 0.15, 0.1, 1.0
+            arr.markers = [cone, spot, sign]
+        else:
+            arr.markers = [Marker(ns='s4b_beam', id=k, action=Marker.DELETE) for k in range(3)]
+            if i is None:
+                arr.markers += [Marker(ns='s4b_welds', id=k, action=Marker.DELETE) for k in range(len(W.HOLDS))]
+            else:
+                dot = Marker(ns='s4b_welds', id=i, type=Marker.CYLINDER, action=Marker.ADD)
+                dot.header.frame_id = 'world'
+                dot.pose.position.x, dot.pose.position.y, dot.pose.position.z = (float(v) for v in p)
+                dot.pose.orientation.w = 1.0
+                dot.scale.x, dot.scale.y, dot.scale.z = 0.006, 0.006, 0.001
+                dot.color.r, dot.color.g, dot.color.b, dot.color.a = 1.0, 0.6, 0.15, 1.0
+                arr.markers = arr.markers + [dot]
+        self.proc.publish(arr)
 
     def scene(self):
         b, x0, top = P.box, self.x0, self.top

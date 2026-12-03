@@ -28,7 +28,7 @@
 
   <material name="frame_grey"><color rgba="0.55 0.57 0.60 1"/></material>
   <material name="belt_black"><color rgba="0.12 0.12 0.12 1"/></material>
-  <material name="laser_wall"><color rgba="0.85 0.35 0.15 0.35"/></material>
+  <material name="laser_wall"><color rgba="0.85 0.35 0.15 0.12"/></material>
   <material name="magazine_blue"><color rgba="0.25 0.40 0.65 1"/></material>
 
   <!-- an axis-aligned box from (x0, y0, z0) to (x1, y1, z1) in world -->
