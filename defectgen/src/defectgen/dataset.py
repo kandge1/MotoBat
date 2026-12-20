@@ -23,6 +23,7 @@ skipped on rerun, so a long run can be stopped and resumed.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import shutil
@@ -44,6 +45,9 @@ from .parts import load_all
 from .scan import Scene, line_scan, snapshot, without_groups
 
 CONFIG = Path(__file__).parent / "configs" / "dataset.yaml"
+# Where the arm's view plans and their patch maps live: task 1.5's (v3). v4 flies task 2.9's
+# minimum-time plans from their own folder (`--plans`, dataset.yaml `plans:`; fixlist F11).
+PLANS = Path("data/coverage")
 log = logging.getLogger("defectgen.dataset")
 
 
@@ -320,11 +324,21 @@ def fixture_error(rng: np.random.Generator, q: dict) -> np.ndarray:
     return t
 
 
-def view_plan(stage: str, root: Path = Path("data/coverage")) -> list[dict]:
+def view_plan(stage: str, root: Path = PLANS) -> list[dict]:
     f = root / f"{stage}.plan.json"
     if not f.is_file():
         raise FileNotFoundError(f"{f} not found: run python -m defectgen.coverage --stage {stage} (task 1.5)")
     return json.loads(f.read_text())["views"]
+
+
+def plan_stamp(setup: str, stage: str, root: Path = PLANS) -> dict | None:
+    """Which view plan a setup's scan flew: the folder and a hash of the stage's plan file.
+    Stored in each score, so a resume never mixes cases scanned from different plans
+    (v3's 1.5 plan and v4's 2.9 plan, say). None for the fixed pass: it flies no plan."""
+    if setup not in ARM_SETUPS:
+        return None
+    f = Path(root) / f"{stage}.plan.json"
+    return {"folder": str(root), "sha": hashlib.sha256(f.read_bytes()).hexdigest()[:16]}
 
 
 def _spill(cap: Capture, folder: Path | None) -> Capture:
@@ -348,19 +362,26 @@ def _spill(cap: Capture, folder: Path | None) -> Capture:
 
 
 def scan_setup(setup: str, groups: dict, stage: str, cfg: Config, noise: int,
-               spill: Path | None = None) -> list[Capture]:
-    """What one station returns from one placed module."""
+               spill: Path | None = None, plans: Path = PLANS) -> list[Capture]:
+    """What one station returns from one placed module. `fixed+arm` is the fixed pass
+    followed by the arm plan from `plans` (2.9's gap-filling plans count the fixed pass's
+    patches as done), on the same placement, all detected together. Each capture is made
+    exactly as in the setup it comes from: same calls, seeds and settings."""
     scene = Scene.from_groups(groups)
     quiet = logging.getLogger("defectgen.scan")
     level = quiet.level
     quiet.setLevel(logging.WARNING)
     try:
-        if setup == "fixed":
-            v = fixed_baseline(cfg)
-            return [_spill(Capture.from_scan(line_scan(scene, "line_scan", v.pose, v.length, seed=noise),
-                                             name="fixed"), spill)]
+        if setup not in SETUPS:
+            raise ValueError(f"unknown setup {setup!r}: one of {SETUPS}")
         caps = []
-        for i, v in enumerate(view_plan(stage)):
+        if setup in ("fixed", "fixed+arm"):
+            v = fixed_baseline(cfg)
+            caps.append(_spill(Capture.from_scan(line_scan(scene, "line_scan", v.pose, v.length, seed=noise),
+                                                 name="fixed"), spill))
+        if setup == "fixed":
+            return caps
+        for i, v in enumerate(view_plan(stage, plans)):
             pose = np.array(v["pose_mm"])
             if v["kind"] == "snapshot":
                 r = snapshot(scene, pose, sensor=v["sensor"], seed=noise + i)
@@ -389,7 +410,7 @@ class SetupCoverage:
     the location having been inspected (MIL-HDBK-1823A); what a setup cannot
     reach is reported beside it, as `not_covered`."""
 
-    def __init__(self, folder: Path | str = "data/coverage", q: dict | None = None):
+    def __init__(self, folder: Path | str = PLANS, q: dict | None = None):
         from .coverage import load_coverage_params
 
         self.folder = Path(folder)
@@ -399,7 +420,11 @@ class SetupCoverage:
     def _stage(self, stage: str) -> dict | None:
         if stage not in self._stages:
             f = self.folder / f"{stage}.patches.npz"
-            self._stages[stage] = dict(np.load(f)) if f.is_file() else None
+            z = dict(np.load(f)) if f.is_file() else None
+            # 1.5's maps predate the fused setup: what either pass covers.
+            if z is not None and "fixed+arm" not in z and "fixed" in z and "arm" in z:
+                z["fixed+arm"] = z["fixed"] | z["arm"]
+            self._stages[stage] = z
         return self._stages[stage]
 
     def seen(self, stage: str, setup: str, cls: str, bounds) -> bool | None:
@@ -530,14 +555,16 @@ def measured(report, recipe: Recipe, labels: dict, cfg: Config) -> float | None:
 # -- running cases --------------------------------------------------------------------
 
 class Runner:
-    def __init__(self, q: dict | None = None, setups: list[str] | None = None, root: Path | None = None):
+    def __init__(self, q: dict | None = None, setups: list[str] | None = None, root: Path | None = None,
+                 plans: Path | str | None = None):
         self.q = q or load_dataset_params()
         self.cfg = load()
         self.parts = load_all(self.cfg)
         self.dp = load_detect_params()
         self.setups = setups or self.q["setups"]
         self.root = Path(root or self.q["out"])
-        self.cover = SetupCoverage()
+        self.plans = Path(plans or self.q.get("plans") or PLANS)
+        self.cover = SetupCoverage(self.plans)
         self._refs: dict = {}
 
     def ref(self, stage: str) -> Reference:
@@ -552,8 +579,21 @@ class Runner:
         return self.root / r.tier / r.family / r.name
 
     def done(self, r: Recipe) -> bool:
+        """Every setup of this run has a score for the case. A score from another view
+        plan is an error, not a reason to redo the case: the two would mix in one index."""
         d = self.case_dir(r)
-        return all((d / f"{s}.score.json").is_file() for s in self.setups)
+        for s in self.setups:
+            f = d / f"{s}.score.json"
+            if not f.is_file():
+                return False
+            if s in ARM_SETUPS:
+                # Scores from before F11 carry no stamp: they flew 1.5's plan.
+                had = json.loads(f.read_text()).get("plan") or {"folder": str(PLANS)}
+                now = plan_stamp(s, r.stage, self.plans)
+                if had["folder"] != now["folder"] or had.get("sha", now["sha"]) != now["sha"]:
+                    raise RuntimeError(f"{f} was scanned from plan {had}, this run flies {now}: "
+                                       "run it into its own --root")
+        return True
 
     def run(self, r: Recipe) -> dict:
         t0 = time.perf_counter()
@@ -594,7 +634,7 @@ class Runner:
             noise = _seed(r.seed, setup, "noise", r.params.get("trial", 0)) % 100000
             moved = {g: m.copy().apply_transform(fx) for g, m in groups.items()}
             spill = self.root / "_spill" / f"{r.family}_{r.name}_{setup}"
-            caps = scan_setup(setup, moved, r.stage, self.cfg, noise, spill)
+            caps = scan_setup(setup, moved, r.stage, self.cfg, noise, spill, self.plans)
             del moved
             report = detect(caps, r.stage, ref)
             del caps
@@ -602,6 +642,7 @@ class Runner:
             sc = score(report, labels, r, seen=self._seen(r, setup))
             sc["measured"] = measured(report, r, labels, self.cfg)
             sc["seconds"] = round(time.perf_counter() - t1, 1)
+            sc["plan"] = plan_stamp(setup, r.stage, self.plans)
             sc["fixture"] = {"translation_mm": fx[:3, 3].round(5).tolist(),
                              "yaw_deg": float(np.degrees(np.arctan2(fx[1, 0], fx[0, 0])))}
             (d / f"{setup}.report.json").write_text(report.to_json())
@@ -623,7 +664,10 @@ class Runner:
         return line
 
 
-SETUPS = ["fixed", "arm"]
+# fixed: the Ranger3 pass. arm: the arm's view plan alone. fixed+arm: both on one placement,
+# detected together (v4: the arm flies 2.9's plan that fills the fixed pass's gaps).
+SETUPS = ["fixed", "arm", "fixed+arm"]
+ARM_SETUPS = ("arm", "fixed+arm")
 INDEX_KEYS = ("outcome", "measured", "false_alarms", "other", "result", "seconds")
 
 
@@ -651,7 +695,7 @@ def rescore(root: Path, tier: str, cover: SetupCoverage | None = None) -> int:
     reports -- no scanning, no detection -- and rewrite its score files and
     <tier>/index.jsonl (same order, one line per case). For when the scoring
     rule changes and the detector does not. Not while that tier is running."""
-    cover = cover or SetupCoverage()
+    covers = {} if cover is None else {None: cover}
     f = Path(root) / tier / "index.jsonl"
     order = read_index(f)
     lines = []
@@ -662,9 +706,14 @@ def rescore(root: Path, tier: str, cover: SetupCoverage | None = None) -> int:
         for setup in row["setups"]:
             old = json.loads((d / f"{setup}.score.json").read_text())
             report = json.loads((d / f"{setup}.report.json").read_text())
+            # The patch map of the plan the case flew (1.5's when the score has no stamp).
+            folder = None if None in covers else (old.get("plan") or {}).get("folder", str(PLANS))
+            if folder not in covers:
+                covers[folder] = SetupCoverage(folder)
+            cover = covers[folder]
             sc = score(report, labels, r,
-                       seen=lambda lab, setup=setup: cover.seen(r.stage, setup, lab["cls"], lab["bounds"]))
-            sc.update({k: old[k] for k in ("measured", "seconds", "fixture") if k in old})
+                       seen=lambda lab, setup=setup, cover=cover: cover.seen(r.stage, setup, lab["cls"], lab["bounds"]))
+            sc.update({k: old[k] for k in ("measured", "seconds", "fixture", "plan") if k in old})
             (d / f"{setup}.score.json").write_text(json.dumps(sc, indent=1))
             row["setups"][setup] = {k: sc[k] for k in INDEX_KEYS}
         lines.append(json.dumps(row))
@@ -709,7 +758,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m defectgen.dataset", description=__doc__.split("\n")[0])
     ap.add_argument("--tier", choices=["pod", "clean", "grr"], required=True)
     ap.add_argument("--family", nargs="+", default=None, help="only these families (pod tier)")
-    ap.add_argument("--setups", nargs="+", default=None, choices=["fixed", "arm"])
+    ap.add_argument("--setups", nargs="+", default=None, choices=SETUPS)
+    ap.add_argument("--plans", default=None, metavar="DIR",
+                    help="folder of the arm's <stage>.plan.json and .patches.npz, for the arm and fixed+arm "
+                         "setups (default: dataset.yaml plans, else data/coverage, task 1.5). v4: "
+                         "data/plan29/s1/arm_fixed (task 2.9). Run a different plan into its own --root")
     ap.add_argument("--pilot", action="store_true",
                     help="one case per family (pod), stage (clean) or characteristic (grr), to time a run")
     ap.add_argument("--list", action="store_true", help="print the cases and exit")
@@ -771,10 +824,10 @@ def main() -> None:
             print(c.tier, c.family, c.name, c.magnitude, c.stage)
         print(len(cases), "cases")
         return
-    runner = Runner(q, args.setups)
+    runner = Runner(q, args.setups, plans=args.plans)
     todo = [c for c in cases if not runner.done(c)]
-    log.info("%s tier: %d cases, %d already done, %d to run, setups %s -> %s", args.tier, len(cases),
-             len(cases) - len(todo), len(todo), runner.setups, runner.root / args.tier)
+    log.info("%s tier: %d cases, %d already done, %d to run, setups %s, plans %s -> %s", args.tier, len(cases),
+             len(cases) - len(todo), len(todo), runner.setups, runner.plans, runner.root / args.tier)
     t0 = time.perf_counter()
     for i, c in enumerate(todo, 1):
         line = runner.run(c)

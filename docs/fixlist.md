@@ -117,7 +117,7 @@ Ordered by what each can cost, worst first.
 | # | Item | Blocks | Can it change a conclusion? |
 |---|---|---|---|
 | D1 | MDPI 0.1 mm tolerance | results 1.8–1.12 | **Yes** |
-| D2 | Module-line cycle time | task 2.7 | **Yes** — leaves the central comparison half-answered |
+| ~~D2~~ | ~~Module-line cycle time~~ — **answered 25 Nov 2026 in task 2.7** (sourced; see D2) | task 2.7 | was **Yes** |
 | D3 | CMC component height | next CAD pass on the CMC | No — a design decision |
 | D4 | `Mount v3` mass | task 2.3 write-up | No |
 | D5 | ø31.5 centring diameter | nothing, unless physically built | No |
@@ -157,6 +157,14 @@ would make the arm look either trivially fine or hopelessly slow.
 
 **To close.** Find a real module-line takt, or state the assumption explicitly in the README's
 Limitations section rather than quietly adopting the proposal's number.
+
+**Answered 25 Nov 2026 (task 2.7, arm lane).** Two sourced figures, read on the pages themselves:
+**59 s per module** on a fully automated module line (PIA Group, reference "Fully automated
+production line for battery packs": "Cycle time: 59 sec/module | 184 sec/pack"), and **4–7 min per
+module** for a 12-cell prismatic module (batterydesign.net, "Battery Assembly Times", Peugeot e208:
+"Assembly time per module ~ 4 to 7 minutes/module"). An 18 s module takt attributed to AMD Machines
+in search results is **not** on their case-study page and is not used. The proposal's 1.5–2.5 s is
+not used either. 2.7's verdict against 59 s is in `status_update.md`, task 2.7.
 
 ### D3 — CMC component height
 
@@ -319,6 +327,9 @@ CAD, not the detector. Write-up: `project_plan.md` §4B.6, "A strip that moves w
 | F8 | F7's honest dim-ray threshold lost fixed spatter drops: evidence spread over a region — **fixed 14 Nov 2026** (a small compact group is a region on its summed evidence; first form withdrawn: it drew foam-edge lines) | detector | spatter detection rate on both setups (1.8) |
 | F9 | Arm cells placed from one terminal: a 0.08° yaw step on a 57.5 mm lever moved unmoved cells 0.1 mm in the module as measured — **fixed 14 Nov 2026** (both terminals) | detector | arm false-alarm rate; arm cell yaw / position (1.8, 1.9) |
 | F10 | v3 (dataset 1): FOD 0.4 mm escapes, a false FOD on foam, two wrong-class calls, spatter partly found, in-spec over-reads, and a wrong-class false alarm the scorer does not count. a, c, h **fixed 16 Nov 2026, confirmed 17 Nov** (check run `data/check_f10.sh`: 249/249 known cases, null sweep 0 false alarms fixed, 1 arm = b). **b, h (detector side) and k fixed 18 Nov, confirmed 19 Nov** (branch `fixlist/1_X`, check `data/check_fixlist.sh` → `data/dataset_fx1/`: 253/253 known cases; false alarms fixed 0 / 267, arm 0 / 277; recall unchanged on both setups). d is the generated flush weld, not the detector; e, f, g, i, j stated (sensor class or design) | detector + scorer | arm POD (1.10); an honest false-alarm rate (1.8); v4 (realism) must start from the fixed detector |
+| F11 | v4's arm column flies task 2.9's minimum-time plan, scored **with** the fixed pass: a `fixed+arm` setup, a plan-folder option, and an acceptance test for the one-point-under plan — **requested 26 Nov 2026 from the arm lane; first pass done 13 Dec 2026** (`--setups fixed+arm --plans`, `plan_accept.py`) | dataset setup + plan | the v4 fixed-vs-arm comparison at a real cycle time (2.7, 2.9) |
+| F12 | A part resting on a FOD chip never inherits the `fod` cause: weld damage FOD caused is labelled `unattributed` — **found 27 Nov 2026 by the Phase 3 lane** | generator (labels) | which defect a bad seam is credited to (3.4's pre-weld reject credit); no detection result |
+| F13 | Two more in-spec / don't-care limits that still give bad welds: terminal tilt 0.248° (in spec) and FOD 0.10–0.15 mm (don't care) — **found 27 Nov 2026 by the Phase 3 lane** | spec (like F1) | the pre-weld gate's rules (3.4), the dataset's truth labels for those levels |
 
 ### F1 — Carrier seating vs busbar gap
 
@@ -360,6 +371,22 @@ above the terminal tops). Every other slot wall of all five busbars clears its b
   (a BETTER in the known cases), nothing else, since no other busbar comes near it.
 - The known-cases fingerprint now includes the module meshes (`known_cases/run.py`), so a re-export
   needs a known-cases pass like any code change.
+
+**It reaches further than busbar shifts (29 Nov 2026, from the Phase 3 lane).** The weld
+counterfactual (arm lane, `analysis/weld_counterfactual.py`: each of v3's 125 pre-weld cases with
+damage, rebuilt through to post_weld from its `case.json`; results in MotoBat-arm
+`data/decision/weld_counterfactual.json`) has **16 cases where busbar 0 settles tipped 72–85 mrad
+(4.1–4.9°)**. Every other busbar in every case stays at ≤ 9 mrad. This is F2's 4.8°, and the list
+includes F2's own case. The 16 cases come from five families: `fod` 6 (L0 0.05 s3, s4; L2 0.15 s0;
+L3 0.25 s2, s4; L5 0.6 s4), `terminal_tilt` 6 (L1 s4, L2 s4, L4 s0, s2, L5 s0, L6 s2),
+`busbar_shift` 2 (L0 0.1 s0, L6 0.6 s2), `reversed_polarity` 1 (L0 s2), `terminal_height` 1
+(L1 0.08 s1). Any small upset under or beside busbar 0, including a 0.05 mm chip under the carrier
+(carrier 0.88 mrad), is enough to put its edge on the 0.05 mm tab.
+- The Phase 3 lane first called this a settle artifact. It isn't: the case list and the angle match F2.
+- Until the tab is fixed, the Phase 3 credit leaves these 16 cases out (`decision_check.py`,
+  `TIPPED_MRAD` 20). Expected effect of the Fusion fix: all 16 settle normally. That changes their
+  seam counts and their post-weld labels, not only `busbar_shift` L0. Re-run the counterfactual after
+  the re-export.
 
 ### F3 — Narrow beads read about 1.4× in width change
 
@@ -645,4 +672,122 @@ understated (`validate pr` already counts them in `pod` as "other"). Then a, d, 
 **Done when.** Each item's cases above are known cases with the fixed result accepted, the null sweep
 still has 0 false alarms, and the affected families' POD rows are rerun. For v4: the v4 plan lists
 F10 and rechecks a, b, e and h after each realism factor.
+
+### F11 — v4's arm column: 2.9's minimum-time plan, scored with the fixed pass (requested 26 Nov 2026)
+
+**Where this comes from.** Task 2.9 (arm lane, `feature/hc10dt_gazebo`) re-picked each stage's views
+from 1.5's candidates by an exact minimum-time cover: only views base A can fly, sweeps at 50 / 100 /
+200 mm/s, and, the part that needs Phase 1, **the fixed line-scan's covered patches counted as done**,
+so the arm only fills what the fixed pass misses. The user chose the plan that gives up **one point of
+coverage per class** against v3 (`s1`), **provided it detects as well** as the plan that keeps v3's
+coverage (`s0`). Planned cycles at base A (2.7): v3's plan 61.7 / 56.5 / 76.2 s (pre-busbar / pre-weld
+/ post-weld); `s0` 46.9 / 35.9 / 64.4; **`s1` 36.6 / 32.5 / 52.1** with 11 / 8 / 12 views. v4 runs on
+Vultr later; nothing in Phases 2–3 waits on it (they use v3 as built).
+
+**The plan files** (arm lane, gitignored data; copy them across with the dataset):
+`data/plan29/s1/arm_fixed/<stage>.plan.json` (and `s0/arm_fixed` for the comparison), same format as
+1.5's `data/coverage/<stage>.plan.json`. Sweeps flown faster than 50 mm/s carry `speed_mm_s`,
+`rate_hz` and `pitch_mm` exactly as 1.5's `_fast` sweeps do, so `scan_setup` already flies them.
+Beside each: `<stage>.patches.npz` in 1.5's format with keys `required`, `fixed`, `arm` (this plan
+alone) and **`fixed+arm`** (either), written by `inspection_plan.py patches`; its coverage matches the
+plan's to the decimal.
+
+**What `defectgen` needs (Phase 1 code, not done here):**
+
+1. **A `fixed+arm` setup** in `dataset.py`: `SETUPS = ["fixed", "arm", "fixed+arm"]`, the `--setups`
+   choices, and in `scan_setup` the fixed capture (exactly the `fixed` branch) followed by the arm
+   plan's captures, all into one `detect()` call. Detection already fuses any number of captures;
+   this only adds one more of a different sensor. Scored like the others; `SetupCoverage.seen` reads
+   the `fixed+arm` key of the plan folder's `patches.npz`.
+2. **A plan-folder option**: `view_plan(stage, root)` and `SetupCoverage(folder)` are hard-wired to
+   `data/coverage`. Add a `plans:` key to `configs/dataset.yaml` (default `data/coverage`) and a
+   `--plans DIR` flag, used by the `arm` and `fixed+arm` setups, and record the folder in each case's
+   fingerprint so a v3 case and a v4 case are never mixed in a resume.
+3. Keep `arm` (alone, 1.5's plan or any `--plans`) for continuity with v3.
+
+**Acceptance: "one point under, as long as it performs the same" (user, 26 Nov).**
+
+- Run v4's must-find POD families on `fixed+arm` with `s1`. On the classes whose coverage `s1`
+  lowered the most, run the same cases with `s0`: handling damage (pre-busbar −0.8, post-weld −0.4
+  points), spatter (−0.8), weld seam (−0.5), FOD (pre-busbar −0.7, pre-weld −0.9), carrier seating
+  (pre-weld −1.0).
+- `s1` is accepted if, per class, its recall is not lower than `s0`'s beyond binomial noise at the
+  case counts used, its not-covered count does not rise beyond the coverage it gave up, and its false
+  alarms (null sweep) are not higher. Otherwise v4 uses `s0` (3–12 s slower per stage: pre-busbar and
+  pre-weld still inside the 59 s takt, post-weld 5 s over).
+- A local first check (26 Nov, arm lane, `scan_view_plan.py --variant`, the weld-defect test module
+  with two wall dents, all three stages, fixed capture included): **`s1` and `s0` gave the same
+  verdict on every label** (pre-busbar 2/2, pre-weld 3/3, post-weld 36/45; v3's arm alone 33/45),
+  0 false alarms. One module: a smoke test, not POD.
+
+**Done, first pass (13 Dec 2026, branch `fixlist/1_X`).**
+- `dataset.py`: `SETUPS = ["fixed", "arm", "fixed+arm"]`. `scan_setup("fixed+arm")` is the fixed
+  capture followed by the arm plan's captures, with the same calls and seeds as each setup alone,
+  on one placement (one fixture draw), into one `detect()`. Same as the 26 Nov smoke test's
+  `--variant ... 1`.
+- Plan folder: `--plans DIR` and dataset.yaml `plans:` (default `data/coverage`). Each `arm` /
+  `fixed+arm` score stores `plan: {folder, sha}` (a hash of the stage's `plan.json`). A resume that
+  meets a score from another plan, or from a changed plan file, stops with an error instead of
+  mixing the two (scores without a stamp count as 1.5's plan). `--rescore` reads each case's own
+  patch map. A 1.5 patch map without a `fixed+arm` key gets `fixed | arm`.
+- 2.9's `patches.npz` match `data/coverage`'s `fixed`, `required` and centroids exactly, so one
+  `--plans` folder scores every setup.
+- Acceptance: `python -m defectgen.plan_accept --s1 <root> --s0 <root>`. Per class: exact
+  one-sided McNemar on the paired hit/miss cases (α 0.05); `not_covered` rise ≤ the 95th
+  percentile of Binomial(N, Δcoverage), where Δ is area-weighted from the two `patches.npz`;
+  false alarms + false rejects of s1 ≤ s0's. It reproduces 2.9's coverage given up: FOD 0.66,
+  handling damage 0.83, carrier 0.96, spatter 0.81, seams 0.50 points.
+- `validate --setup fixed+arm`. Tests: 3 in `test_dataset.py`, 3 in `test_plan_accept.py`.
+- Smoke (`pod/fod/L3_0.25_s0`, `--setups fixed fixed+arm --plans data/plan29/s1/arm_fixed`): both
+  `hit`, 0 false alarms; `fixed+arm` = 12 captures (fixed + s1's 11 pre-busbar views),
+  registered once from the fixed pass; 163 s against 24 s for fixed alone.
+- Plan files copied to `data/plan29/{s0,s1}/arm_fixed` here (gitignored).
+- **Still to do for v4:** a known-cases pass (the fingerprint covers `dataset.py` and the yaml).
+  The cloud scripts still run `arm` and `fixed` from `data/coverage` and don't push `data/plan29`.
+
+**Not in scope here:** the realism factors themselves (F10's v4 caveat still applies), and robot pose
+error (Deferred table).
+
+**Cycle times changed, plan files did not (29 Nov 2026, Phase 3 refine group 4).** On the line, the
+HC10DT's transits between views are now held inside ±0.9 m of its stop. These are range limits in
+the planning scene (`view_reach.py --band 0.9`) that the robot's safety unit would also enforce.
+Before this, OMPL swung the arm out to 1.29 m and that set the station spacing. With the band,
+`s1` flies in **38.1 / 34.4 / 53.7 s** (was 36.6 / 32.5 / 52.1), measured on the line run. Only the
+transits were re-planned. The views, sweeps and `patches.npz` above are unchanged, so nothing
+in this item's `defectgen` work changes.
+
+### F12 — A part resting on a FOD chip does not inherit the `fod` cause (found 27 Nov 2026)
+
+**What it is.** `settle.py` adds support particles (FOD chips) to the surface parts settle on
+(`_supports`, line ~100). When a part moves, `_inherit` (line ~449) gives it the causes of
+whatever it now touches, but it only walks `plan.placements`, so it never looks at a particle. A
+carrier tipped by a chip under it, and the busbars that follow the carrier, therefore carry no
+cause. `weld._cause` then labels the bad seams `unattributed`. In the weld counterfactual, every bad
+seam of every `fod` case is `unattributed`.
+
+**Effect.** Labels only. Detection, POD and false alarms are untouched. What it breaks is the credit
+for a pre-weld FOD reject: Phase 3's `decision_check.py --credit` can't say which defect a prevented
+seam came from.
+
+**To close.** In `_inherit`, also check each support particle the contacts touch: the same
+`AxisCaster(...).extreme(contacts, highest=True)` test against `particle_mesh(p)`. Add the
+particle's class (`fod`) to `mine`. One test: a chip under the carrier gives the carrier's busbars'
+seams the cause `fod`. Labels change, so this needs a known-cases pass (code fingerprint).
+**Untouched in the Phase 3 lane:** `defectgen/` is this lane's.
+
+### F13 — Two more limits that are in spec but still give bad welds (found 27 Nov 2026)
+
+**What it is.** These are the same kind of contradiction as F1, found by the same weld
+counterfactual. A part pose the spec calls acceptable still leaves seams past `weld_gap_ok` once
+the module is welded. Cases where busbar 0 tipped (F2) are left out of the counts below.
+- **Terminal tilt 0.248° (L1, in spec):** 6 and 14 bad seams (`terminal_tilt` L1_0.248 s0, s2).
+- **FOD 0.10–0.15 mm (don't care: below the size the detector is asked to find):** 16–28 bad seams
+  per module (`fod` L1_0.1 s2, s3, s4; L2_0.15 s2, s3; 24 of them hidden after the weld on L1 s4).
+  So a chip small enough to be "don't care" at pre-weld still costs welds.
+- (`carrier_seating` L1_0.16, 48 bad seams on each of 5 seeds, is F1, already decided.)
+
+**To close.** These are spec decisions, not fixes, like F1. For each, either tighten the in-spec limit
+until its welds are good (terminal tilt), or make that size must-find at pre-weld (FOD), or accept
+it and say so in the write-up's Limitations. Sourcing the real tolerances (D1) can move all three.
+Numbers to re-check after F2's Fusion fix, which changes some of these modules.
 

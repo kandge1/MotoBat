@@ -10,7 +10,8 @@ fixture:
   sigma_yaw_deg: 0.01        # A
   sigma_tilt_deg: 0.005      # A  roll and pitch
 
-setups: [fixed, arm]         # fixed = Ranger3 pass; arm = data/coverage/<stage>.plan.json (task 1.5)
+setups: [fixed, arm]         # fixed = Ranger3 pass; arm = <plans>/<stage>.plan.json; also fixed+arm (both, F11)
+plans: data/coverage         # the arm's view plans + patch maps: task 1.5 (v3). v4: data/plan29/s1/arm_fixed (2.9)
 
 # Size levels. Tolerance classes: multiples of their detect.yaml tolerance (two in spec, dense
 # around the threshold). Presence classes: absolute sizes spanning the detection limit.
