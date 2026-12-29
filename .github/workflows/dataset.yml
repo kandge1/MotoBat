@@ -1,5 +1,6 @@
 # Dataset v4 on GitHub's free runners ("V4G"). How to run it: cloud/github/README.md
-name: dataset
+name: V4G Dataset
+run-name: V4G Dataset (${{ inputs.mode }})
 on:
   workflow_dispatch:
     inputs:
