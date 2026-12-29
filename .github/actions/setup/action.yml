@@ -1,0 +1,19 @@
+name: Set up defectgen
+description: Python 3.11.15, the packages at the laptop's exact versions, and the arm's view plans.
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      with:
+        python-version: 3.11.15
+        activate-environment: true
+        cache-dependency-glob: defectgen/requirements-lock.txt
+    - shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q time libgl1 libgomp1 libegl1 libglib2.0-0 libx11-6 > /dev/null
+        # The lock file only fixes versions here: torch, mlflow and the rest of it are not installed.
+        uv pip install -q -c defectgen/requirements-lock.txt -e "defectgen[detect,dev]" pillow
+        # Same path as on the laptop: every score records the plan folder it was scanned from.
+        for s in s1 s0; do mkdir -p data/plan29/$s/arm_fixed; cp cloud/github/plans/$s/* data/plan29/$s/arm_fixed/; done
+        nproc; free -g | head -2; df -h . | tail -1

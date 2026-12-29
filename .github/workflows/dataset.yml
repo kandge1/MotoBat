@@ -1,0 +1,150 @@
+# Dataset v4 on GitHub's free runners ("V4G"). How to run it: cloud/github/README.md
+name: dataset
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "smoke: tests, fixed known cases, one case per defect family. full: all of v4"
+        type: choice
+        options: [smoke, full]
+        default: smoke
+      passed_code:
+        description: "full only: the code fingerprint that passed the known cases (cloud/github/start.sh fills it in)"
+        type: string
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: dataset
+defaults:
+  run:
+    shell: bash        # with pipefail
+env:
+  MODE: ${{ inputs.mode }}
+  DEFECTGEN_THREADS: 4
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      first: ${{ steps.split.outputs.first }}
+      rest: ${{ steps.split.outputs.rest }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: A full run needs code that passed the known cases
+        env:
+          PASSED: ${{ inputs.passed_code }}
+        run: |
+          code=$(python -c "import sys; sys.path.insert(0, 'defectgen/known_cases'); from run import code_hash; print(code_hash())")
+          echo "this code: $code" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" = full ] && [ "$code" != "$PASSED" ]; then echo "::error::known cases passed for '$PASSED', not for $code"; exit 1; fi
+      - id: split
+        run: python cloud/github/plan.py "$MODE" >> "$GITHUB_OUTPUT"
+
+  tests:
+    if: inputs.mode == 'smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: cd defectgen && python -m pytest -q tests
+
+  known-cases-fixed:
+    if: inputs.mode == 'smoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: python defectgen/known_cases/run.py --setup fixed --uncapped --root out | tee known_cases.log
+      - if: always()
+        run: tail -5 known_cases.log >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: known-cases-fixed, path: out, retention-days: 30}
+
+  first:
+    needs: plan
+    name: ${{ matrix.job.id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJson(needs.plan.outputs.first) }}
+    steps: &scan
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Scan and detect
+        timeout-minutes: 335        # leaves time to upload what is finished
+        env:
+          ID: ${{ matrix.job.id }}
+          PLAN: ${{ matrix.job.plan }}
+          SETUP: ${{ matrix.job.setup }}
+          TIER: ${{ matrix.job.tier }}
+          SHARD: ${{ matrix.job.shard }}
+          EXTRA: ${{ matrix.job.extra }}
+        run: |
+          mkdir -p out/logs
+          # $EXTRA is unquoted on purpose: it is several arguments (cloud/github/plan.py writes it).
+          /usr/bin/time -v python -m defectgen.dataset --root "out/$PLAN" --plans "data/plan29/$PLAN/arm_fixed" \
+            --setups "$SETUP" --tier "$TIER" --shard "$SHARD" $EXTRA 2>&1 | tee "out/logs/$ID.log"
+      - if: always()
+        run: rm -rf out/*/_spill; grep -E "Maximum resident|Elapsed" out/logs/*.log || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: part-${{ matrix.job.id }}
+          path: out
+          retention-days: 7
+          overwrite: true           # so "Re-run failed jobs" replaces a partial result
+
+  gate:
+    needs: first
+    if: inputs.mode == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with: {pattern: part-*, path: parts}
+      - name: No systematic false alarms on clean modules
+        run: python cloud/github/merge.py parts merged --mode full --gate | tee -a "$GITHUB_STEP_SUMMARY"
+
+  rest:
+    needs: [plan, gate]
+    name: ${{ matrix.job.id }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJson(needs.plan.outputs.rest) }}
+    steps: *scan
+
+  collect:
+    needs: [first, gate, rest]
+    if: ${{ !cancelled() && needs.first.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with: {pattern: part-*, path: parts}
+      - id: merge
+        run: |
+          mkdir -p merged/logs; cp parts/*/logs/*.log merged/logs/ || true
+          python cloud/github/merge.py parts merged --mode "$MODE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Is the s1 plan as good as s0?
+        if: inputs.mode == 'full'
+        run: |
+          python -m defectgen.plan_accept --s1 merged/s1 --s0 merged/s0 --json merged/plan_accept.json | tee merged/plan_accept.txt
+          { echo '```'; cat merged/plan_accept.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: dataset-v4g, path: merged, retention-days: 90, overwrite: true}

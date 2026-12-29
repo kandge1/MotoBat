@@ -1,0 +1,417 @@
+{
+ "stage": "pre_busbar",
+ "frame": "module (pallet datum), mm",
+ "params_hash": "779e2255dc4c679bff09da317967fd4541b93358a590ca177a20092ddafd8e08",
+ "note": "task 2.9 minimum-time cover (arm+fixed, coverage slack 0.01); sensor poses: +z is the viewing direction; a sweep travels along its own +y. seconds = 1.5 + capture without run-up, as 1.5 wrote it (view_reach.py derives the sweep speed from it)",
+ "views": [
+  {
+   "id": "snap_e65_a45",
+   "sensor": "snapshot",
+   "kind": "snapshot",
+   "pose_mm": [
+    [
+     -0.707107,
+     0.640856,
+     -0.298836,
+     179.301743
+    ],
+    [
+     0.707107,
+     0.640856,
+     -0.298836,
+     179.301743
+    ],
+    [
+     0.0,
+     -0.422618,
+     -0.906308,
+     644.784672
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 0.0,
+   "seconds": 1.6,
+   "capture_s": 0.10000000000000009,
+   "geometry": "snap_e65_a45"
+  },
+  {
+   "id": "snap_near_+1-1_tilt",
+   "sensor": "snapshot",
+   "kind": "snapshot",
+   "pose_mm": [
+    [
+     0.707107,
+     0.612372,
+     -0.353553,
+     212.493687
+    ],
+    [
+     0.707107,
+     -0.612372,
+     0.353553,
+     -161.493687
+    ],
+    [
+     -0.0,
+     -0.5,
+     -0.866025,
+     404.108891
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 0.0,
+   "seconds": 1.6,
+   "capture_s": 0.10000000000000009,
+   "geometry": "snap_near_+1-1_tilt"
+  },
+  {
+   "id": "snap_near_-1-1",
+   "sensor": "snapshot",
+   "kind": "snapshot",
+   "pose_mm": [
+    [
+     0.0,
+     -1.0,
+     0.0,
+     -88.75
+    ],
+    [
+     -1.0,
+     -0.0,
+     0.0,
+     -37.75
+    ],
+    [
+     0.0,
+     -0.0,
+     -1.0,
+     451.0
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 0.0,
+   "seconds": 1.6,
+   "capture_s": 0.10000000000000009,
+   "geometry": "snap_near_-1-1"
+  },
+  {
+   "id": "sweep_end_x+1_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     0.0,
+     0.0,
+     -1.0,
+     422.5
+    ],
+    [
+     -0.0,
+     1.0,
+     0.0,
+     -85.5
+    ],
+    [
+     1.0,
+     0.0,
+     0.0,
+     52.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 171.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 2.355,
+   "capture_s": 1.105,
+   "geometry": "sweep_end_x+1"
+  },
+  {
+   "id": "sweep_end_x-1_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     0.0,
+     0.0,
+     1.0,
+     -422.5
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     -85.5
+    ],
+    [
+     -1.0,
+     0.0,
+     0.0,
+     52.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 171.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 2.355,
+   "capture_s": 1.105,
+   "geometry": "sweep_end_x-1"
+  },
+  {
+   "id": "sweep_side_y+1_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     0.0,
+     1.0,
+     0.0,
+     -187.5
+    ],
+    [
+     0.0,
+     0.0,
+     -1.0,
+     320.5
+    ],
+    [
+     -1.0,
+     0.0,
+     0.0,
+     52.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 375.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 3.375,
+   "capture_s": 2.125,
+   "geometry": "sweep_side_y+1"
+  },
+  {
+   "id": "sweep_side_y-1_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     0.0,
+     1.0,
+     0.0,
+     -187.5
+    ],
+    [
+     0.0,
+     0.0,
+     1.0,
+     -320.5
+    ],
+    [
+     1.0,
+     0.0,
+     0.0,
+     52.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 375.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 3.375,
+   "capture_s": 2.125,
+   "geometry": "sweep_side_y-1"
+  },
+  {
+   "id": "sweep_x_y+75.5_r-60_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     0.0,
+     1.0,
+     0.0,
+     -187.5
+    ],
+    [
+     0.5,
+     0.0,
+     -0.866025,
+     287.676224
+    ],
+    [
+     -0.866025,
+     0.0,
+     -0.5,
+     227.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 375.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 3.375,
+   "capture_s": 2.125,
+   "geometry": "sweep_x_y+75.5_r-60"
+  },
+  {
+   "id": "sweep_x_y-75.5_r+60_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     -0.0,
+     1.0,
+     0.0,
+     -187.5
+    ],
+    [
+     0.5,
+     0.0,
+     0.866025,
+     -287.676224
+    ],
+    [
+     0.866025,
+     0.0,
+     -0.5,
+     227.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 375.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 3.375,
+   "capture_s": 2.125,
+   "geometry": "sweep_x_y-75.5_r+60"
+  },
+  {
+   "id": "sweep_y_x+172.375_r+60_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     -0.5,
+     0.0,
+     -0.866025,
+     384.551224
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     -85.5
+    ],
+    [
+     0.866025,
+     0.0,
+     -0.5,
+     227.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 171.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 2.355,
+   "capture_s": 1.105,
+   "geometry": "sweep_y_x+172.375_r+60"
+  },
+  {
+   "id": "sweep_y_x-172.375_r-60_200",
+   "sensor": "profilometer",
+   "kind": "sweep",
+   "pose_mm": [
+    [
+     -0.5,
+     0.0,
+     0.866025,
+     -384.551224
+    ],
+    [
+     0.0,
+     1.0,
+     0.0,
+     -85.5
+    ],
+    [
+     -0.866025,
+     0.0,
+     -0.5,
+     227.5
+    ],
+    [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "length_mm": 171.0,
+   "speed_mm_s": 200.0,
+   "rate_hz": 1000.0,
+   "pitch_mm": 0.2,
+   "seconds": 2.355,
+   "capture_s": 1.105,
+   "geometry": "sweep_y_x-172.375_r-60"
+  }
+ ]
+}
