@@ -6,7 +6,7 @@ jobs by [plan.py](plan.py). Standard runners are free for a public repository.
 | Limit (GitHub Free, checked 29 Dec 2026) | |
 |---|---|
 | Minutes per month | none for a public repository |
-| Jobs at once | 20, each 4 vCPU and 16 GB (GitHub Pro: 40) |
+| Jobs at once | 20, each 4 vCPU and 16 GB (GitHub Pro: 40). The workflow caps itself at 12 (`max-parallel`) |
 | Longest job | 6 h |
 | Jobs in one matrix | 256 (the largest here is 109) |
 

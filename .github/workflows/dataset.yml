@@ -74,6 +74,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 12        # of the 20 GitHub Free allows: stay well inside fair use
       matrix:
         job: ${{ fromJson(needs.plan.outputs.first) }}
     steps: &scan
@@ -123,6 +124,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
+      max-parallel: 12        # of the 20 GitHub Free allows: stay well inside fair use
       matrix:
         job: ${{ fromJson(needs.plan.outputs.rest) }}
     steps: *scan
