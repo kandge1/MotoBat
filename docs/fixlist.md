@@ -318,7 +318,7 @@ CAD, not the detector. Write-up: `project_plan.md` §4B.6, "A strip that moves w
 | # | Item | Kind | Blocks |
 |---|---|---|---|
 | F1 | Carrier 0.16 high lifts busbars past the 0.15 gap tolerance — **decided 18 Nov 2026**: carrier tolerance ≤ gap tolerance (0.15), applied at dataset 2 | tolerance contradiction | in-spec false-reject rate of `carrier_seating` (1.8) |
-| F2 | Busbar 0 rests 0.5 mm high after an in-spec 0.1 mm Y shift — **found 18 Nov 2026**: one carrier tab at 0.05 mm clearance, fix in Fusion | CAD check | in-spec false-reject rate of `busbar_shift` (1.8) |
+| F2 | Busbar 0 rests 0.5 mm high after an in-spec 0.1 mm Y shift — **found 18 Nov 2026**: one carrier tab at 0.05 mm clearance, **fixed 29 Dec 2026** in the exported STL and STEP; the Fusion design still has it | CAD check | in-spec false-reject rate of `busbar_shift` (1.8) |
 | F3 | Narrow beads over-read in width — **accepted 18 Nov 2026**, revisit with the welding follow-up | detector limitation | in-spec width false rejects (1.8) |
 | F4 | Weld bow measure has ~no margin to its tolerance — **accepted 18 Nov 2026**: ~1 per 1000 modules until a seam limit is sourced | detector limitation | false-alarm rate (1.8) |
 | ~~F5~~ | ~~Arm cases run on one core: ~270 s per welded module~~ — **first pass done 12 Nov 2026**: 1.6–2× faster, results unchanged | speed | cheap reruns: 1.13 held-out set, any detector change |
@@ -328,7 +328,7 @@ CAD, not the detector. Write-up: `project_plan.md` §4B.6, "A strip that moves w
 | F9 | Arm cells placed from one terminal: a 0.08° yaw step on a 57.5 mm lever moved unmoved cells 0.1 mm in the module as measured — **fixed 14 Nov 2026** (both terminals) | detector | arm false-alarm rate; arm cell yaw / position (1.8, 1.9) |
 | F10 | v3 (dataset 1): FOD 0.4 mm escapes, a false FOD on foam, two wrong-class calls, spatter partly found, in-spec over-reads, and a wrong-class false alarm the scorer does not count. a, c, h **fixed 16 Nov 2026, confirmed 17 Nov** (check run `data/check_f10.sh`: 249/249 known cases, null sweep 0 false alarms fixed, 1 arm = b). **b, h (detector side) and k fixed 18 Nov, confirmed 19 Nov** (branch `fixlist/1_X`, check `data/check_fixlist.sh` → `data/dataset_fx1/`: 253/253 known cases; false alarms fixed 0 / 267, arm 0 / 277; recall unchanged on both setups). d is the generated flush weld, not the detector; e, f, g, i, j stated (sensor class or design) | detector + scorer | arm POD (1.10); an honest false-alarm rate (1.8); v4 (realism) must start from the fixed detector |
 | F11 | v4's arm column flies task 2.9's minimum-time plan, scored **with** the fixed pass: a `fixed+arm` setup, a plan-folder option, and an acceptance test for the one-point-under plan — **requested 26 Nov 2026 from the arm lane; first pass done 13 Dec 2026** (`--setups fixed+arm --plans`, `plan_accept.py`) | dataset setup + plan | the v4 fixed-vs-arm comparison at a real cycle time (2.7, 2.9) |
-| F12 | A part resting on a FOD chip never inherits the `fod` cause: weld damage FOD caused is labelled `unattributed` — **found 27 Nov 2026 by the Phase 3 lane** | generator (labels) | which defect a bad seam is credited to (3.4's pre-weld reject credit); no detection result |
+| F12 | A part resting on a FOD chip never inherits the `fod` cause: weld damage FOD caused is labelled `unattributed` — **found 27 Nov 2026 by the Phase 3 lane; fixed 19 Dec 2026** | generator (labels) | which defect a bad seam is credited to (3.4's pre-weld reject credit); no detection result |
 | F13 | Two more in-spec / don't-care limits that still give bad welds: terminal tilt 0.248° (in spec) and FOD 0.10–0.15 mm (don't care) — **found 27 Nov 2026 by the Phase 3 lane** | spec (like F1) | the pre-weld gate's rules (3.4), the dataset's truth labels for those levels |
 
 ### F1 — Carrier seating vs busbar gap
@@ -387,6 +387,20 @@ L3 0.25 s2, s4; L5 0.6 s4), `terminal_tilt` 6 (L1 s4, L2 s4, L4 s0, s2, L5 s0, L
   `TIPPED_MRAD` 20). Expected effect of the Fusion fix: all 16 settle normally. That changes their
   seam counts and their post-weld labels, not only `busbar_shift` L0. Re-run the counterfactual after
   the re-export.
+
+**Fixed 29 Dec 2026, on the exported files, not in Fusion.** The wall was a 7.5 × 1.5 × 1.0 mm block
+(11.25 mm³) that touched busbar 0 (0.00 mm clearance, not the 0.05 above). The STEP exports before and
+after E7 differ by 416.25 mm³ = 37 such blocks, and there are 38 walls: E7 missed one.
+- Cut from `busbar_carrier.stl` and from the post-E7 STEP (`cad/module/busbar_carrier.step.step`),
+  saved as `cad/module/busbar_carrier_f2.step`. 11.25 mm³ removed, nothing else changed; all 38 walls
+  now clear by 1.5 mm. **The Fusion design still has the block**, and so does `module_assembled.stl`
+  (reference only). A re-export would bring it back;
+  `test_module.py::test_every_carrier_slot_wall_clears_its_busbar` catches that.
+- The 16 tipped cases, rebuilt to pre_weld: busbar 0 now sits like the other four in 15, and in
+  `reversed_polarity` L0_1_s2 all five tilt together (48.5 mrad, the reversed cell).
+- In the dataset itself only two cases change, `busbar_shift` L0_0.1_s0 and L6_0.6_s2: the other 14 are
+  scanned at pre_busbar, before any busbar is fitted. L0_0.1_s0 goes from NOK to OK on both setups.
+- Phase 3 lane: rerun the weld counterfactual once this merges.
 
 ### F3 — Narrow beads read about 1.4× in width change
 
@@ -774,6 +788,15 @@ seam came from.
 particle's class (`fod`) to `mine`. One test: a chip under the carrier gives the carrier's busbars'
 seams the cause `fod`. Labels change, so this needs a known-cases pass (code fingerprint).
 **Untouched in the Phase 3 lane:** `defectgen/` is this lane's.
+
+**Fixed 19 Dec 2026 (branch `fixlist/1_X`).** `_inherit` now also checks every support particle
+(FOD, debris) the contacts touch, with the same top-surface test, and adds the class of the defect
+that made it (`Target.particle`), so a debris chip gives `busbar_liftoff` and a FOD chip gives `fod`.
+Checked on `pod/fod/L1_0.1_s2` rebuilt to post_weld: the carrier, CMC and all five busbars inherit
+`fod`; seam causes went from 48 `unattributed` to 48 `fod`. Test:
+`test_module.py::test_a_part_tipped_by_a_fod_chip_inherits_fod`; 195 tests pass. Labels only, so no
+detection changes, but it changes the code fingerprint: covered by the known-cases pass before v4.
+Phase 3 lane: rerun the weld counterfactual / `decision_check.py --credit` after this merges.
 
 ### F13 — Two more limits that are in spec but still give bad welds (found 27 Nov 2026)
 

@@ -460,6 +460,15 @@ def _inherit(plan: Plan, parts, placement: Placement, kinds, contacts: np.ndarra
         top = AxisCaster(world_mesh(plan, parts, other), 2).extreme(contacts, highest=True)
         if np.any(np.abs(top - contacts[:, 2]) < CONTACT_TOL):
             mine |= plan.influence[other.ref]
+    # A chip is a support too (`_supports`): a carrier tipped on a FOD chip owes it the
+    # chip's defect class (fixlist F12). The class comes from the defect that made it.
+    made_by = {t.particle: d.cls for d, t in zip(plan.defects, plan.targets) if t.particle is not None}
+    for i, p in enumerate(plan.particles):
+        if p.kind not in SUPPORT_PARTICLES or i not in made_by:
+            continue
+        top = AxisCaster(particle_mesh(p), 2).extreme(contacts, highest=True)
+        if np.any(np.abs(top - contacts[:, 2]) < CONTACT_TOL):
+            mine.add(made_by[i])
 
 
 def _carry_seams(plan: Plan, busbar_index: int, delta: np.ndarray) -> None:

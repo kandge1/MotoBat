@@ -27,3 +27,9 @@ Use `--dry-run` on either to see what it would do.
   (`cloud/README.md`). To pause and come back later, pull first.
 
 `data/pause.sh` is a wrapper kept for `data/tripwire.py`.
+
+## Night-only runs
+
+`bash tools/night_only.sh on` sets two user timers: `pause.sh` at 09:00 and `resume.sh` at 21:00,
+every day, until `bash tools/night_only.sh off` (or a reboot or logout). Running it with no argument
+shows the timers. Off by default: dataset v4 (`data/chain_v4.sh`) runs around the clock.
