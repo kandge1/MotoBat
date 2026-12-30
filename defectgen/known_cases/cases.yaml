@@ -295,3 +295,18 @@ cases:
   - {setup: "fixed+arm", tier: "pod", family: "missing_pad", name: "L0_1_s4", outcome: "hit", fa: 0, meas: null, src: [F15]}
   - {setup: "fixed+arm", tier: "pod", family: "short_weld", name: "L6_0.3_s2", outcome: "hit", fa: 0, meas: null, src: [F16]}
   - {setup: "fixed+arm", tier: "pod", family: "weld_path_drift", name: "L3_0.13_s2", outcome: "hit", fa: 0, meas: null, src: [F16]}
+  # V5G (30 Dec 2026): weld readings never calibrated (F17), side-plate limit (F19), drops on beads (F20) and edges (F21)
+  - {setup: "fixed", tier: "pod", family: "reinforcement", name: "L2_0.11_s1", outcome: "hit", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed", tier: "pod", family: "short_weld", name: "L2_0.11_s1", outcome: "hit", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed", tier: "pod", family: "weld_arc", name: "L1_0.08_s1", outcome: "pass", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed", tier: "pod", family: "weld_arc", name: "L3_0.13_s4", outcome: "hit", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed", tier: "pod", family: "width_deviation", name: "L1_0.16_s1", outcome: "pass", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed+arm", tier: "pod", family: "weld_arc", name: "L2_0.11_s4", outcome: "hit", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed+arm", tier: "pod", family: "weld_arc", name: "L1_0.08_s3", outcome: "pass", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed+arm", tier: "pod", family: "width_deviation", name: "L1_0.16_s2", outcome: "pass", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed+arm", tier: "pod", family: "short_weld", name: "L2_0.11_s3", outcome: "hit", fa: 0, meas: null, src: [F17]}
+  - {setup: "fixed+arm", tier: "pod", family: "handling_damage", name: "L2_0.1_s1", outcome: "hit", fa: 0, meas: null, src: [F19]}
+  - {setup: "fixed+arm", tier: "pod", family: "handling_damage", name: "L2_0.1_s2", outcome: "hit", fa: 0, meas: null, src: [F19]}
+  - {setup: "fixed", tier: "pod", family: "spatter", name: "L5_0.3_s1", outcome: "hit", fa: 0, meas: null, src: [F20]}
+  - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L5_0.3_s0", outcome: "hit", fa: 0, meas: null, src: [F20]}
+  - {setup: "fixed", tier: "pod", family: "spatter", name: "L5_0.3_s2", outcome: "hit", fa: 0, meas: null, src: [F21]}

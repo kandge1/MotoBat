@@ -390,7 +390,8 @@ def test_a_straight_stitch_melts_its_commanded_width_and_crown():
     bead, cut, _, holed = _bead()
     assert cut is None and not holed
     lo, hi = bead.bounds
-    assert hi[1] - lo[1] == pytest.approx(cfg.weld_stitch_w, abs=2 * cfg.weld_grid)
+    assert hi[1] - lo[1] == pytest.approx(cfg.weld_stitch_w, abs=0.005)
+    assert hi[0] - lo[0] == pytest.approx(cfg.weld_stitch_l, abs=1.5 * cfg.weld_trace_step)
     assert hi[2] == pytest.approx(cfg.weld_bead_h + cfg.weld_ripple_amp, abs=0.01)
     assert bead.is_watertight
 
@@ -404,6 +405,58 @@ def test_a_crown_lost_entirely_lies_flush_or_sunk():
     sunk, sunk_cut, *_ = _bead(height=-0.1)
     assert sunk is None and sunk_cut is not None
     assert -0.1 - 0.05 < sunk_cut.bounds[0][2] < -0.1 + 0.02
+
+
+def _centreline(bead, at):
+    """The bead's edges across, midway, at these places along the stitch."""
+    out = []
+    for x in at:
+        line = bead.section(plane_origin=[x, 0, 0], plane_normal=[1, 0, 0]).vertices[:, 1]
+        out.append((line.min() + line.max()) / 2)
+    return np.array(out)
+
+
+@pytest.mark.parametrize("sagitta", [-0.13, -0.11, 0.08, 0.11])
+def test_a_bead_is_bowed_by_exactly_its_label(sagitta):
+    """Whole grid cells put each edge up to 50 um inside the melt, by a different
+    amount either side, and a 0.11 mm bow was built as 0.07 or 0.13 (fixlist F18)."""
+    mid, a, b = _centreline(_bead({"arc_sagitta": sagitta})[0], [0.0, -3.0, 3.0])
+    assert mid == pytest.approx(sagitta, abs=0.003)
+    assert (a, b) == pytest.approx((0.75 * sagitta, 0.75 * sagitta), abs=0.003)
+
+
+def test_a_drifted_bead_wanders_by_its_label():
+    """The melt pool smooths the beam's path; the label is the bead's wander, so the
+    beam has to wander further to leave it."""
+    from defectgen.module import injected_plan
+    from defectgen.parts import load_all
+
+    plan = injected_plan("post_weld", cfg, 0, [defects.weld_path_drift(1, 5, amp=0.11)], load_all(cfg))
+    i = next(k for k, s in enumerate(plan.seams) if s.drift_amp)
+    assert plan.seams[i].drift_amp > 0.12
+    bead = plan.beads[i].copy().apply_translation(-plan.seams[i].centre)
+    line = _centreline(bead, np.arange(-4.5, 4.6, 0.5))
+    assert (line.max() - line.min()) / 2 == pytest.approx(0.11, abs=0.004)
+
+
+def test_a_drop_that_falls_on_a_bead_sits_on_it():
+    """Landed before the beads were laid, it sat on the busbar inside the bead: no
+    scanner could see it, and it was labelled must-find (fixlist F18)."""
+    from defectgen.module import build_plan
+    from defectgen.parts import load_all
+    from defectgen.plan import Particle
+    from defectgen.settle import land_spatter, settle
+    from defectgen.weld import lay
+
+    plan, parts = build_plan(cfg, "post_weld"), load_all(cfg)
+    seam = plan.seams[0].centre
+    plan.particles += [Particle(centre=seam + [0.0, dy, 0.0], radius=0.15, kind="spatter") for dy in (0.0, 1.2)]
+    settle(plan, parts)
+    lay(plan, parts)
+    land_spatter(plan, parts)
+    on, beside = (p.centre[2] - cfg.z_busbar_top for p in plan.particles)
+    assert on == pytest.approx(cfg.weld_bead_h, abs=0.02)
+    assert beside == pytest.approx(0.0, abs=1e-6)
 
 
 def test_the_bead_follows_the_beam_path():

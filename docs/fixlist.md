@@ -418,6 +418,8 @@ was tried (`width_change_area`, kept in the reports): it reads narrow beads bett
 **Accepted 18 Nov 2026.** Stated as a sensor-model limit: about 2 in 10 in-spec ×0.84 beads are
 rejected for width. Revisited only with the welding follow-up.
 
+**Superseded 30 Dec 2026 by F17:** it was the edge measure, not the sensor.
+
 ### F4 — Weld bow noise reaches its tolerance
 
 **What it is.** On untouched seams the bow (sagitta) reading has p99.9 ≈ 0.098–0.106 mm against
@@ -854,3 +856,91 @@ modules (one per stage) stay clean. All 8 missed cell, yaw, busbar and pad cases
 position false rejects pass, and both side-plate false alarms are gone. Of 6 weld and spatter cases, 3
 false rejects pass, 2 misses become partial, and 1 is unchanged. These cases were picked because they
 had failed, so the weld gains may be partly luck: V5G, on all 775, gives the rates. 200 tests pass.
+
+### F17–F21 — What dataset V5G showed (30 Dec 2026)
+
+V5G reran V4G's 775 cases on both setups with F14–F16 fixed (`data/dataset_v5g_52781261519/`). All 150
+out-of-spec cell and busbar positions are found, and cell-position GRR went from 50.4 % and 39.2 % to
+0.6 %. 69 of 1,550 results are still wrong, and most of them are welds. To find out whether the scan or the
+detector was at fault, weld shapes were computed exactly, sampled with no noise and no camera, and put
+through the detector's own weld code. The errors were still there, so they were ours. No step of the
+validation had compared a weld reading with the true size: GRR covers busbar gap, cell position and
+terminal height only.
+
+**F17 — weld readings that were never calibrated.**
+
+| Reading | What was wrong | Now |
+|---|---|---|
+| Height | The median over the whole arched bead reads 84 % of the peak, so every 0.11 mm change read about 0.095. | Height along the centreline, the middle 0.3 mm. |
+| Length | Counted in 0.25 mm bins: 8.5 % or 10.6 % short, nothing between, against a 10 % limit. | Centreline height summed along the bead, over its crown: no steps. |
+| Bow | Centre = median of the melted points, which moves in steps of the point spacing. The round ends pulled the fit 8 % short. | Centroid of the cross-section, read 0.75 mm in from each end. |
+| Width | Distance between the outermost melted points: steps of one point, and 20 % too much change. | Cross-section over crown. Replaces F3's accepted limit. |
+| Path drift | A straight-line fit took part of the wander with it. | RMS of what offset and bow leave, less the scanner noise seen from one bin to the next. |
+| View | An arm end sweep runs its laser along the weld and samples across it every 0.1 mm (F14 again): a 0.11 mm bow read 0.034. | Of the views that see the whole stitch, the finest across it is used. |
+
+F3 turned down an area-based width because it read good beads 3–5 % wide and a −0.1 mm crown as +7 % width.
+Measured on the centreline crown it does neither: 0.3 % and 1 %.
+
+**F18 — simulated welds that did not match their labels.**
+- *Bead edges.* Beads were built from whole 0.05 mm grid cells, so each edge sat up to 0.05 mm inside the
+  melt, by a different amount on each side. On a flawless scan a 0.11 mm bow read anywhere from 0.07 to 0.13. The outline now
+  follows the exact edge of the melt; the centreline is within 0.0015 mm of the commanded path.
+- *Buried drops.* Spatter was landed before the beads were laid, so a drop that fell on a bead sat inside
+  it. Of the 16 V5G drops of 0.15–0.3 mm on or beside a bead, 8 stuck out by 0.013 mm or less and were
+  labelled must-find. Drops now land on the bead.
+- *Path drift's label.* The melt pool is wide against the wander and smooths it: a beam wandering 0.11 mm
+  leaves a bead wandering 0.094. The label was the beam's, the tolerance is the bead's. The label is now
+  how far the bead wanders.
+
+**Consequence.** Every weld in the simulator changes shape slightly, so V5G's post-weld results can't be
+compared case by case with later ones. Pre-busbar and pre-weld results are unaffected.
+
+**F19 — side-plate dents held to the wrong scan's error.** A dent must stand out by more than the module
+might still be out of place: half a sample of the scan that placed it. The code used the sample of the scan
+being judged. The side sweeps are coarse (0.2 mm) but are placed by the fixed pass (0.1 mm), so they were
+allowed 0.1 mm, exactly the depth of the dents they missed, with 0.001 mm of noise. They are now allowed
+0.05. Over V5G's 9,805 captures the worst placement error was 0.037 mm.
+
+**F20 — drops on and beside beads.** Whatever differs from the golden bead on a bead is put down to its
+shape, because an in-spec bead may be 0.1 mm higher or 20 % wider (F6). Drops went with it, seen at their
+full 0.3 mm. A bead's shape runs along it and a drop does not, so `bead_lumps` follows the bead's own
+centreline and crown, takes the median cross-section over its length, and reports what stands above that in
+one place. Not covered: the last 0.75 mm at each end, where the shape does change along the bead.
+
+| Drop radius, on one weld through the sensor model | Fixed scanner | Arm |
+|---|---|---|
+| 0.15 mm | 2 of 60 (too few points: about 8 on the whole drop) | 60 of 60 |
+| 0.2 mm | 45 of 60 (weakest on the bead's sloping sides) | 60 of 60 |
+| 0.3 mm | 60 of 60 | 60 of 60 |
+
+No false drops in 132 scans of 11 bead shapes: good, eight at about 90 % of a tolerance, and two far out of it.
+
+**F21 — drops hanging over an edge.** Beyond a busbar's edge, a drop's points were compared with the surface
+1.5 mm down. A 0.3 mm drop read 1.8 mm tall over 0.1 mm², and the rule that removes stray edge readings
+(too deep for their size) removed it. An edge out of place, or a ray grazing one, puts a point on one face
+or the other or between them, never above the higher one. So `stands_proud` compares each point with the
+highest face near it, and a small, roughly round group at least 0.06 mm above that is a drop. "Near" is
+0.25 mm, or a diagonal step between rays plus the placement error if that is more. The first form looked one
+ray spacing out: in a close-up snapshot (0.29 mm) seven rays along a cap's edge missed the cap top beside
+them and read as debris 6 mm tall. One arm case in eight showed it; the test is
+`test_a_line_of_snapshot_rays_that_changed_face_is_not_a_drop`. A real scanner can throw spikes above an edge;
+the ideal one here does not. Check this rule again when dataset 2 adds them.
+
+**Checked on V5G's own cases, same seeds and placements.**
+
+| | V5G | Now |
+|---|---|---|
+| Weld cases that read wrong (9 fixed, 4 fixed+arm) | 0 of 13 | 12 of 13; the last is the `missing_weld` name below |
+| 0.1 mm side-plate dents, fixed+arm (3 cases) | 0 of 3 | 3 of 3 |
+| 0.3 mm drops, fixed (5 cases) | 12 of 25 | 21 of 25; the other 4 are out of its sight |
+| 0.15 and 0.3 mm drops, fixed+arm (3 cases) | 9 of 15 | 15 of 15 |
+
+No false alarms on the final code, on clean modules, parts out of place within tolerance, dents and drops.
+249 tests pass. These cases were picked because they had failed, and the same dataset was used to make the
+fixes: V6G, on all 775, gives the rates, and the held-out set (1.13) is the real test.
+
+**Still open from the same review.** Three 0.3 mm drops at the foot of a busbar's edge
+(0–0.55 mm out, down on the terminal; L5_0.3_s3 and s4) are hidden from the fixed scanner: no points on the
+drop at all. No rule can find them. The coverage map scores two of the three as looked at, so they count as
+misses. One false alarm of 0.007 mm. A −0.3 mm crown leaves no bead and is called
+`missing_weld`. The fixed scanner finds 3 of 19 drops of 0.15 mm on open surfaces; the arm finds 18.

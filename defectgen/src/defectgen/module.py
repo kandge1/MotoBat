@@ -26,7 +26,7 @@ from .groundtruth import (
     TerminalGT,
 )
 from .parts import PARTS, load_all, mesh_dir
-from .settle import particle_mesh, settle
+from .settle import land_spatter, particle_mesh, settle
 from .weld import lay
 from .plan import Dent, Placement, Plan, SeamPlan, rotation_z, translation
 
@@ -498,6 +498,7 @@ def injected_plan(
     parts = parts if parts is not None else load_all(cfg)
     settle(plan, parts)
     lay(plan, parts)
+    land_spatter(plan, parts)
     return plan
 
 

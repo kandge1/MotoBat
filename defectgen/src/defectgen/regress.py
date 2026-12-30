@@ -270,8 +270,8 @@ def main() -> None:
                 rep, ev, td = run_("post_weld", d, sens, fixture=fx)
                 m = [rep.measurements["seams"].get(i, {}) for i in idx]
                 fmt = lambda k: " ".join(f"{e[k]:+.3f}" if k in e else "  -   " for e in m)  # noqa: E731
-                print(f"{name:12s} {'fixture' if fx else 'placed ':7s} true {true:+.2f}  edge {fmt('width_change')}"
-                      f"  area/crown {fmt('width_change_area')}  crown {fmt('crown_change')}  "
+                print(f"{name:12s} {'fixture' if fx else 'placed ':7s} true {true:+.2f}  width {fmt('width_change')}"
+                      f"  crown {fmt('crown_change')}  "
                       f"findings {sorted({f.cls for f in rep.findings})}", flush=True)
     elif g == "overlap":
         for st, name, d in [("pre_busbar", "clean", []), ("post_weld", "clean", []),

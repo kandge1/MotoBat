@@ -433,8 +433,6 @@ def settle(plan: Plan, parts: dict[str, trimesh.Trimesh], force: bool = False) -
                     _carry_cmc(plan, delta)
                     dirty.add("cmc")
 
-    _land_spatter(plan, parts)
-
 
 def _carry_cmc(plan: Plan, delta: np.ndarray) -> None:
     """The CMC is pegged to the carrier, so wherever the carrier goes it goes."""
@@ -477,10 +475,13 @@ def _carry_seams(plan: Plan, busbar_index: int, delta: np.ndarray) -> None:
             seam.centre = (delta @ np.append(seam.centre, 1.0))[:3]
 
 
-def _land_spatter(plan: Plan, parts) -> None:
+def land_spatter(plan: Plan, parts) -> None:
     """Spatter is placed before settling, beside seams that may since have
     moved; drop each droplet onto whatever surface is now below it, half-sunk
-    as a fused droplet is."""
+    as a fused droplet is. Runs after weld.lay: a drop that falls on a bead sits
+    on the bead. Landed before the beads were laid, it sat on the busbar inside
+    one, and 8 of the 16 V5G drops of 0.15-0.3 mm on or beside a bead were buried
+    out of any scanner's sight yet labelled must-find (fixlist F18)."""
     spatter = [p for p in plan.particles if p.kind == "spatter"]
     if not spatter:
         return
@@ -492,6 +493,7 @@ def _land_spatter(plan: Plan, parts) -> None:
                 for p in plan.placements
                 if p.present and p.ref[0] not in ("cmc", "cover")
             ]
+            + list(plan.beads.values())
         ),
         2,
     )

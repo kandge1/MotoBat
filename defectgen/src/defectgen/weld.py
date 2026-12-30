@@ -10,12 +10,13 @@ a bead rides a tilted busbar exactly as a real one would:
    `weld_trace_step` at constant `weld_speed`, so each sample is the same dwell.
 
 2. **Energy.** Each sample deposits a Gaussian of heat around the spot. Summed
-   over the trace on a `weld_grid` heightfield, normalised so the middle of a
+   over the trace, normalised so the middle of a
    steady straight stitch reads 1.0. Where it exceeds `weld_melt_threshold` the
    metal melts. The spot size is chosen so a straight stitch melts exactly
    `weld_stitch_w` wide; wobble widens it, slowing or doubling back raises it.
 
-3. **Bead.** The crown follows the energy, scaled to `weld_bead_h`, with
+3. **Bead.** Meshed every `weld_grid` along and across, with its outline on the
+   exact edge of the melt. The crown follows the energy, scaled to `weld_bead_h`, with
    solidification ripples along the path and a crater where the beam stops and
    the pool is no longer fed.
 
@@ -64,6 +65,14 @@ def spot_sigma(cfg, width: float) -> float:
     return (width / 2) / np.sqrt(2 * np.log(1.0 / cfg.weld_melt_threshold))
 
 
+def wander_kept(cfg, width: float, wavelength: float) -> float:
+    """How much of a beam's sideways wander its bead shows. The pool is wide
+    against the wander, so it averages the path over its own Gaussian: a sine of
+    this wavelength comes out smaller by the Gaussian's response there. A 6 mm
+    wander keeps 86 %; an offset or a bow keeps all of it."""
+    return float(np.exp(-((2 * np.pi * spot_sigma(cfg, width) / wavelength) ** 2) / 2))
+
+
 def energy(points: np.ndarray, beam: np.ndarray, sigma: float, step: float) -> np.ndarray:
     """Deposited energy at each point, 1.0 at the middle of a steady straight
     stitch. Beam samples further than 4 sigma contribute nothing and are
@@ -108,16 +117,16 @@ def _no_corner_touches(cells: np.ndarray) -> np.ndarray:
         cells[i, j] = cells[i + 1, j] = cells[i, j + 1] = cells[i + 1, j + 1] = True
 
 
-def _extrude(xs, ys, top, bottom, cells) -> trimesh.Trimesh | None:
-    """A closed solid over the selected grid cells, between `bottom` and `top`
-    (node arrays shaped (len(xs), len(ys))). Top and bottom faces per cell,
-    walls along every edge a selected cell shares with an unselected one."""
+def _extrude(gx, gy, top, bottom, cells) -> trimesh.Trimesh | None:
+    """A closed solid over the selected cells of a grid of nodes at (gx, gy),
+    between `bottom` and `top` (all node arrays of one shape; the grid need not
+    be square, only unfolded). Top and bottom faces per cell, walls along every
+    edge a selected cell shares with an unselected one."""
     if not cells.any():
         return None
     cells = _no_corner_touches(cells)
-    nx, ny = len(xs), len(ys)
+    nx, ny = gx.shape
     top = np.maximum(top, bottom + 1e-4)
-    gx, gy = np.meshgrid(xs, ys, indexing="ij")
     vt = np.column_stack([gx.ravel(), gy.ravel(), top.ravel()])
     vb = np.column_stack([gx.ravel(), gy.ravel(), bottom.ravel()])
     vertices = np.vstack([vt, vb])
@@ -159,33 +168,19 @@ def _cause(plan: Plan, seam: SeamPlan) -> str:
     return "+".join(sorted(hits)) if hits else "unattributed"
 
 
-# Beads already built, keyed by everything that shapes one: the seam's
-# commanded geometry and motion, and the gap profile under its trace. A clean
-# module's 48 seams are identical, so they are built once.
-_CACHE: dict = {}
+# A weld surface within this of the busbar top is flush with it, mm.
+FLUSH = 1e-4
 
 
-def _shape(cfg, seam: SeamPlan, gap: np.ndarray):
-    """Bead and cut solids for one seam, centred on its commanded centre with
-    the busbar top at z = 0, plus the deepest undercut and whether it holed."""
-    key = (
-        id(cfg), seam.length, seam.width, seam.height, seam.drift_amp, seam.drift_wavelength,
-        seam.arc_sagitta, seam.wobble_amp, seam.wobble_pitch,
-        np.round(np.where(np.isfinite(gap), gap, -1.0), 6).tobytes(),
-    )
-    if key in _CACHE:
-        return _CACHE[key]
+def _cells(nodes: np.ndarray) -> np.ndarray:
+    """The grid cells whose four corners are all selected."""
+    return nodes[:-1, :-1] & nodes[1:, :-1] & nodes[1:, 1:] & nodes[:-1, 1:]
 
+
+def _surface(cfg, seam: SeamPlan, gap: np.ndarray, beam: np.ndarray, sigma: float, pts: np.ndarray):
+    """The weld surface at any points of the stitch frame: height over the
+    busbar top, the toe undercut there, and whether the melt dropped through."""
     step = cfg.weld_trace_step
-    beam = trace(seam, step)
-    sigma = spot_sigma(cfg, seam.width)
-
-    g = cfg.weld_grid
-    pad = 3 * sigma + seam.envelope
-    xs = np.arange(beam[:, 0].min() - pad, beam[:, 0].max() + pad + g, g)
-    ys = np.arange(beam[:, 1].min() - pad, beam[:, 1].max() + pad + g, g)
-    gx, gy = np.meshgrid(xs, ys, indexing="ij")
-    pts = np.column_stack([gx.ravel(), gy.ravel()])
     e = energy(pts, beam, sigma, step)
     m = cfg.weld_melt_threshold
     melt = np.clip((e - m) / (1.0 - m), 0.0, None)
@@ -227,16 +222,109 @@ def _shape(cfg, seam: SeamPlan, gap: np.ndarray):
     undercut = np.minimum(cfg.weld_undercut_factor * over, 0.3 * cfg.busbar_t) * toe
     h -= undercut
     hole = (melt > 0.6) & (~finite | (local_gap > cfg.weld_gap_hole))
-    h = np.where(hole, -cfg.busbar_t - 0.05, h).reshape(gx.shape)
+    return np.where(hole, -cfg.busbar_t - 0.05, h), undercut, hole
 
-    cells = lambda mask: (  # noqa: E731
-        mask[:-1, :-1] & mask[1:, :-1] & mask[1:, 1:] & mask[:-1, 1:]
+
+def _bisect(inside: np.ndarray, outside: np.ndarray, proud, rounds: int = 10) -> np.ndarray:
+    """Per element, where between a proud and a not-proud coordinate the weld
+    surface meets the busbar top."""
+    inside, outside = np.array(inside, float), np.array(outside, float)
+    for _ in range(rounds):
+        mid = (inside + outside) / 2
+        yes = proud(mid)
+        inside, outside = np.where(yes, mid, inside), np.where(yes, outside, mid)
+    return inside
+
+
+def _proud(xs, ys, h, height, g: float) -> trimesh.Trimesh | None:
+    """The bead: everything standing proud of the busbar, on a grid fitted to it.
+
+    `h` samples the surface on the square grid (xs, ys); `height(x, y)` gives it
+    anywhere. Whole square cells would put the bead's edge on the grid, up to
+    one cell (50 um) inside the melt and by a different amount on each side
+    depending on where the path falls: a bowed bead then differed from its own
+    label by up to 0.04 mm of sagitta (fixlist F18). So each column along the
+    stitch runs from one true edge of the bead to the other, its nodes closer
+    together toward the edges, where the crown is steep."""
+    up = h > FLUSH
+    cols = np.flatnonzero(up.any(axis=1))
+    if not len(cols):
+        return None
+
+    # The two ends of the bead along the stitch, found between grid columns.
+    def tip(i, out):
+        if not 0 <= out < len(xs):
+            return xs[i]
+        row = lambda x: (height(np.full(len(ys), float(x[0])), ys) > FLUSH).any(keepdims=True)  # noqa: E731
+        return float(_bisect(xs[i:i + 1], xs[out:out + 1], row)[0])
+
+    x0, x1 = tip(cols[0], cols[0] - 1), tip(cols[-1], cols[-1] + 1)
+    x = np.linspace(x0, x1, max(2, int(np.ceil((x1 - x0) / g)) + 1))
+    rows = np.flatnonzero(up.any(axis=0))
+    ys = ys[max(rows[0] - 2, 0):rows[-1] + 3]                       # only where there is bead to find
+    near = np.repeat(ys[None, :], len(x), axis=0)
+    up = (height(np.repeat(x, len(ys)), near) > FLUSH).reshape(near.shape)
+    has = up.any(axis=1)
+    if has.sum() < 2:
+        return None
+    first, last = up.argmax(axis=1), len(ys) - 1 - up[:, ::-1].argmax(axis=1)
+    lo, hi = np.full(len(x), np.nan), np.full(len(x), np.nan)
+    proud = lambda y: height(x[has], y) > FLUSH  # noqa: E731
+    lo[has] = _bisect(ys[first[has]], ys[np.maximum(first[has] - 1, 0)], proud)
+    hi[has] = _bisect(ys[last[has]], ys[np.minimum(last[has] + 1, len(ys) - 1)], proud)
+    at = np.arange(len(x))
+    lo, hi = np.interp(at, at[has], lo[has]), np.interp(at, at[has], hi[has])
+    # A tip narrows to a point: keep it a few um wide, so no face has zero area.
+    thin = np.maximum(2e-3 - (hi - lo), 0.0) / 2
+    lo, hi = lo - thin, hi + thin
+
+    n = max(8, int(np.ceil((hi - lo).max() / g)))
+    u = np.sin(np.pi / 2 * np.linspace(-1.0, 1.0, n + 1))
+    gy = (lo + hi)[:, None] / 2 + (hi - lo)[:, None] / 2 * u
+    gx = np.repeat(x[:, None], n + 1, axis=1)
+    top = height(gx, gy).reshape(gx.shape)
+    node = top > FLUSH
+    node[:, [0, -1]] = True                   # the edge itself: height zero by construction
+    node &= has[:, None]
+    return _extrude(gx, gy, np.maximum(top, 0.0), np.zeros(gx.shape), _cells(node))
+
+
+# Beads already built, keyed by everything that shapes one: the seam's
+# commanded geometry and motion, and the gap profile under its trace. A clean
+# module's 48 seams are identical, so they are built once.
+_CACHE: dict = {}
+
+
+def _shape(cfg, seam: SeamPlan, gap: np.ndarray):
+    """Bead and cut solids for one seam, centred on its commanded centre with
+    the busbar top at z = 0, plus the deepest undercut and whether it holed."""
+    key = (
+        id(cfg), seam.length, seam.width, seam.height, seam.drift_amp, seam.drift_wavelength,
+        seam.arc_sagitta, seam.wobble_amp, seam.wobble_pitch,
+        np.round(np.where(np.isfinite(gap), gap, -1.0), 6).tobytes(),
     )
-    raised = (melt.reshape(gx.shape) > 0) & (h > 1e-4)
-    sunk = h < -1e-4
+    if key in _CACHE:
+        return _CACHE[key]
+
+    beam = trace(seam, cfg.weld_trace_step)
+    sigma = spot_sigma(cfg, seam.width)
+    g = cfg.weld_grid
+    # Past 2.2 sigma of the path the energy is under 0.09: no melt, and no undercut
+    # either (that ends at weld_melt_threshold - 0.25).
+    pad = 2.2 * sigma + seam.envelope - seam.width / 2
+    xs = np.arange(beam[:, 0].min() - pad, beam[:, 0].max() + pad + g, g)
+    ys = np.arange(beam[:, 1].min() - pad, beam[:, 1].max() + pad + g, g)
+    gx, gy = np.meshgrid(xs, ys, indexing="ij")
+
+    def height(x, y):
+        return _surface(cfg, seam, gap, beam, sigma, np.column_stack([np.ravel(x), np.ravel(y)]))
+
+    h, undercut, hole = height(gx, gy)
+    h = h.reshape(gx.shape)
+    sunk = h < -FLUSH
     flat = np.zeros(h.shape)
-    bead = _extrude(xs, ys, np.maximum(h, 0.0), flat, cells(raised))
-    cut = _extrude(xs, ys, flat + 0.01, np.minimum(h, 0.0), cells(sunk))
+    bead = _proud(xs, ys, h, lambda x, y: height(x, y)[0], g)
+    cut = _extrude(gx, gy, flat + 0.01, np.minimum(h, 0.0), _cells(sunk))
     result = (bead, cut, float(undercut.max()), bool(hole.any()))
     _CACHE[key] = result
     return result

@@ -24,6 +24,7 @@ import trimesh
 
 from .groundtruth import Stage
 from .plan import Dent, Particle, Plan, rotation_z, translation
+from .weld import wander_kept
 
 
 def _rotation(deg: float, axis, about) -> np.ndarray:
@@ -258,11 +259,14 @@ def reinforcement(busbar_index: int, cell_index: int, dh: float):
 @_from("post_weld")
 def weld_path_drift(busbar_index: int, cell_index: int, amp: float, wavelength: float = 6.0):
     """Slow lateral wander of the end effector along the stitch -- the robot's
-    path is not a ruled line."""
+    path is not a ruled line. `amp` is how far the bead wanders, which is what the
+    tolerance is on and what a scan can see; the melt pool smooths the path, so
+    the beam wandered further (weld.wander_kept, fixlist F18)."""
 
     def apply(plan: Plan, rng: np.random.Generator) -> None:
         for seam in _seams(plan, busbar_index, cell_index):
-            seam.drift_amp, seam.drift_wavelength = amp, wavelength
+            seam.drift_amp = amp / wander_kept(plan.cfg, seam.width, wavelength)
+            seam.drift_wavelength = wavelength
             plan.record("weld_path_drift", abs(amp), seam.centre, seams=(seam,))
 
     return apply
