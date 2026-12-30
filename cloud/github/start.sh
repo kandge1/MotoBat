@@ -1,5 +1,5 @@
 #!/bin/bash
-# Start dataset v5 on GitHub's free runners (cloud/github/README.md).
+# Start dataset v6 on GitHub's free runners (cloud/github/README.md).
 #   bash cloud/github/start.sh smoke [branch]    # ~1-2 h: do this first
 #   bash cloud/github/start.sh full  [branch]    # needs a full known-cases pass for this code:
 #                                                  the smoke run's, or one made here

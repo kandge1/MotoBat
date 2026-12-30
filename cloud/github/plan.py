@@ -1,4 +1,4 @@
-"""Split dataset v5 into GitHub Actions jobs (.github/workflows/dataset.yml).
+"""Split dataset v6 into GitHub Actions jobs (.github/workflows/dataset.yml).
 
     python cloud/github/plan.py smoke|full     # prints first=, rest= and known=<json>
 

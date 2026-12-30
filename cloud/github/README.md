@@ -1,8 +1,9 @@
-# Dataset v5 on GitHub's free runners (V5G)
+# Dataset v6 on GitHub's free runners (V6G)
 
-The same 775 cases as v4 (same seeds and placements), after fixlist F14–F16, with the `fixed` and
+The same 775 cases as v5 (same seeds and placements), after fixlist F17–F21, with the `fixed` and
 `fixed+arm` setups on the s1 view plan. v4 compared s1 with s0 and accepted it, so s0 is not run
-again. [plan.py](plan.py) splits the cases over GitHub Actions jobs. Standard runners are free for a
+again. F18 changed the shape of every simulated weld, so compare post-weld cases with v5 by their rates;
+pre-busbar and pre-weld cases can be compared one by one. [plan.py](plan.py) splits the cases over GitHub Actions jobs. Standard runners are free for a
 public repository.
 
 | Limit (GitHub Free, checked 29 Dec 2026) | |
@@ -25,8 +26,8 @@ the runners restricted. Run what is needed, not sweeps for their own sake.
    the smoke run or on the laptop. The 30 clean modules run first, per setup. The rest starts only if
    they show no systematic false alarms. It ends with the results per class (`validate`).
 4. If a job fails, use "Re-run failed jobs" on the run's page. Finished jobs are kept.
-5. `bash cloud/github/get.sh`: downloads the merged results into `data/dataset_v5g_<run id>/`.
-6. `python3 cloud/github/compare.py data/dataset_v4g_52643340114/s1 data/dataset_v5g_<run id>/s1`:
+5. `bash cloud/github/get.sh`: downloads the merged results into `data/dataset_v6g_<run id>/`.
+6. `python3 cloud/github/compare.py data/dataset_v5g_52781261519/s1 data/dataset_v6g_<run id>/s1`:
    what the fixes changed, case by case.
 
 Logs and results of a public repository's runs can be read by anyone with a GitHub account.
