@@ -198,7 +198,10 @@ cases:
   - {setup: "fixed", tier: "regress", family: "single", name: "post_weld seam_deviation", tp: 2, fn: 0, fa: 0, src: [regress]}
   - {setup: "fixed", tier: "regress", family: "single", name: "post_weld width_deviation", tp: 2, fn: 0, fa: 0, src: [regress]}
   - {setup: "fixed", tier: "regress", family: "single", name: "post_weld reinforcement", tp: 2, fn: 0, fa: 0, src: [regress]}
-  - {setup: "fixed", tier: "regress", family: "single", name: "post_weld spatter", tp: 2, fn: 8, fa: 0, src: [regress]}
+  # Was tp 2: luck of the exact placement. Moved by 0.03-0.05 mm the square-on scan finds 0 of these 0.15 mm
+  # drops too, and 15 v4 spatter cases find as many with the 1 degree turn as without (3, 17, 12 of 25 at
+  # 0.15, 0.2, 0.3 mm; 30 Dec 2026). Only its false alarms count now; `pod` spatter cases judge detection.
+  - {setup: "fixed", tier: "regress", family: "single", name: "post_weld spatter", tp: 0, fn: 10, fa: 0, src: [regress]}
   - {setup: "fixed", tier: "regress", family: "single", name: "post_weld liftoff->weld", tp: 7, fn: 1, fa: 0, src: [regress]}
   - {setup: "fixed", tier: "regress", family: "fixture", name: "pre_busbar fixture + cell_placement", tp: 1, fn: 0, fa: 0, src: [F8]}
   - {setup: "fixed", tier: "regress", family: "fixture", name: "pre_busbar fixture + terminal_height", tp: 1, fn: 0, fa: 0, src: [F8]}

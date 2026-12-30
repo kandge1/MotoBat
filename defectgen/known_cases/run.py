@@ -28,14 +28,16 @@ CODE = HERE.parent / "src" / "defectgen"
 MARK = Path("data/known_cases_runs/LAST_PASS.json")
 
 
-def code_hash() -> str:
-    """Fingerprint of everything that decides a result: the package's code and
+def code_hash(accepted: bool = True) -> str:
+    """Fingerprint of everything that decides a pass: the package's code and
     configs, the module meshes, and this list. Any edit, a Fusion re-export
-    included, means the known cases must pass again."""
+    included, means the known cases must pass again. Without `accepted`, only what
+    decides a result: editing the accepted values changes the verdict, not what
+    the detector found, so finished results can be judged again (--judge-only)."""
     from defectgen.parts import mesh_dir
     h = hashlib.sha256()
     files = sorted(p for p in CODE.rglob("*") if p.suffix in (".py", ".yaml") and "__pycache__" not in p.parts)
-    for f in files + [HERE / "cases.yaml"]:
+    for f in files + ([HERE / "cases.yaml"] if accepted else []):
         h.update(str(f.relative_to(HERE.parent)).encode())
         h.update(f.read_bytes())
     for f in sorted(mesh_dir().glob("*.stl")):   # by name: the mesh folder is outside the package
@@ -174,7 +176,7 @@ def main() -> int:
         print(len(want), "cases")
         return 0
 
-    code_at_start = code_hash()
+    code_at_start, made_by = code_hash(), code_hash(accepted=False)
     q, dp = load_dataset_params(), load_detect_params()
     recipes = {"pod": pod_cases(q, dp), "grr": grr_cases(q, dp), "clean": clean_cases(q)}
     index = {(t, r.family, r.name): r for t, rs in recipes.items() for r in rs}
@@ -191,11 +193,11 @@ def main() -> int:
     # Results reused from --root must come from this code. A folder that does not
     # say (e.g. data/probes/run_case.py output) is taken on trust and stamped now.
     stamp = root / "CODE"
-    if stamp.is_file() and stamp.read_text().strip() != code_at_start:
-        sys.exit(f"{root} holds results from other code ({stamp.read_text().strip()} vs {code_at_start}); "
+    if stamp.is_file() and stamp.read_text().strip() != made_by:
+        sys.exit(f"{root} holds results from other code ({stamp.read_text().strip()} vs {made_by}); "
                  f"use a new --root")
     if not args.judge_only:
-        stamp.write_text(code_at_start + "\n")
+        stamp.write_text(made_by + "\n")
     print(f"{len(want)} known cases -> {root}" + ("  (judge only)" if args.judge_only else ""), flush=True)
     tally = {"PASS": 0, "BETTER": 0, "FAIL": 0, "MISSING": 0}
     fails = []
@@ -254,7 +256,7 @@ def main() -> int:
           + (f", {tally['MISSING']} MISSING" if tally["MISSING"] else "") + f" of {len(want)}")
     for line in fails:
         print("  " + line)
-    trusted = stamp.is_file() and stamp.read_text().strip() == code_at_start
+    trusted = stamp.is_file() and stamp.read_text().strip() == made_by
     if not fails and not tally["MISSING"] and args.setup is None and args.src is None and not args.shard:
         if not trusted:
             print(f"{root} is not stamped with this code (computed elsewhere): no pass recorded")

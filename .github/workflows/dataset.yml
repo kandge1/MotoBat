@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: 6         # with `first`'s 6 and the tests: about 12 at once
+      max-parallel: 5         # with `first`'s 6 and the tests: 12 at once
       matrix:
         job: ${{ fromJson(needs.plan.outputs.known) }}
     steps:
