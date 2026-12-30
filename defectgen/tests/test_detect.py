@@ -528,3 +528,90 @@ def test_a_bead_stopped_short_within_tolerance_explains_its_bare_ends():
     assert short_bead_stretches({0: SimpleNamespace(scan=prof(4.0), gold=gold)}, q, 1.25) == []
     # A full-length bead leaves nothing bare.
     assert short_bead_stretches({0: SimpleNamespace(scan=prof(5.0), gold=gold)}, q, 1.25) == []
+
+
+# -- v4's findings (30 Dec 2026) --------------------------------------------------
+
+def _wall(n=4000, seed=0):
+    """A side plate seen square-on by a 72 mm line: points on y = -75.5, normal -Y."""
+    rng = np.random.default_rng(seed)
+    pts = np.column_stack([rng.uniform(-177.5, 177.5, n), np.full(n, -75.5), rng.uniform(16.5, 88.5, n)])
+    return pts, np.tile([0.0, -1.0, 0.0], (n, 1))
+
+
+def test_a_wall_seen_square_on_cannot_turn_the_module():
+    # v4 short_weld L6_0.3_s2: ICP turned a side-on sweep 9.3 deg about the plate's normal.
+    from defectgen.detect import observable
+    from defectgen.plan import rotation_z
+    import trimesh
+
+    pts, nrm = _wall()
+    spin = trimesh.transformations.rotation_matrix(np.radians(9.3), (0, 1, 0))
+    spin[:3, 3] = (0.4, 0.0, -0.5)
+    out, free = observable(spin, pts, nrm, 177.5, 0.001)
+    assert free == 3
+    assert np.allclose(out, np.eye(4), atol=1e-9)
+    # What the wall does hold -- its distance, and the module's roll and yaw -- is kept.
+    held = trimesh.transformations.rotation_matrix(np.radians(0.02), (1, 0, 0)) @ rotation_z(0.03)
+    held[1, 3] = 0.07
+    out, _ = observable(held, pts, nrm, 177.5, 0.001)
+    moved = lambda t: (pts @ t[:3, :3].T + t[:3, 3])[:, 1]          # noqa: E731
+    assert np.abs(moved(out) - moved(held)).max() < 1e-4
+
+
+def test_a_view_of_walls_and_tops_keeps_the_whole_correction():
+    from defectgen.detect import observable
+    import trimesh
+
+    side, n_side = _wall()
+    rng = np.random.default_rng(1)
+    top = np.column_stack([rng.uniform(-177, 177, 4000), rng.uniform(-75, 75, 4000), np.full(4000, 105.0)])
+    end = np.column_stack([np.full(400, 177.5), rng.uniform(-75, 75, 400), rng.uniform(4, 105, 400)])
+    pts = np.vstack([side, top, end])
+    nrm = np.vstack([n_side, np.tile([0.0, 0, 1], (4000, 1)), np.tile([1.0, 0, 0], (400, 1))])
+    t = trimesh.transformations.euler_matrix(2e-4, 3e-4, 4e-4)
+    t[:3, 3] = (0.05, -0.07, 0.03)
+    out, free = observable(t, pts, nrm, 177.5, 0.001)
+    assert free == 0 and np.array_equal(out, t)
+
+
+def test_two_neighbouring_cells_do_not_explain_the_gap_between_them():
+    # v4 missing_pad L0_1_s4: every cell read 0.05 mm off, so each edge had a 0.37 mm band, and the
+    # two together covered over half of the 1.5 mm gap a missing pad left.
+    from defectgen.detect import _near_one_part, _near_outline
+    from defectgen.fit import Rect
+
+    x = np.linspace(-0.70, 0.70, 141)
+    gap = np.column_stack([x, np.zeros_like(x)])
+    cells = [[(Rect(s * 14.0, 0.0, 0.0, 26.5, 148.0), 0.37), (Rect(s * 14.0 - 0.05, 0.0, 0.0, 26.5, 148.0), 0.37)]
+             for s in (-1, 1)]
+    none = np.zeros(len(x), bool)
+    assert _near_outline(gap, cells[0] + cells[1]).mean() > 0.5         # pooled: the pad was dropped
+    assert _near_one_part(gap, none, cells).mean() < 0.4                # one cell at a time: it is found
+    # A sliver along one moved cell's edge is still that cell's (fixlist F10h).
+    sliver = np.column_stack([np.full(50, 0.75 - 0.1), np.linspace(-20, 20, 50)])
+    assert _near_one_part(sliver, np.zeros(50, bool), cells).all()
+    assert not _near_one_part(sliver, np.zeros(50, bool), []).any()
+
+
+def test_the_turned_fixed_station_places_an_edge_inside_the_profile_pitch():
+    # Square on, a busbar's edges fall between the same two profiles and X reads in 0.05 mm steps.
+    import trimesh
+    from defectgen.coverage import FIXED_YAW_DEG, fixed_baseline
+    from defectgen.plan import rotation_z
+
+    v = fixed_baseline(load())
+    square = rotation_z(-FIXED_YAW_DEG) @ v.pose
+    assert np.allclose(square[:3, 1], [1, 0, 0])
+
+    def worst(pose):
+        err = []
+        for dx in (0.0, 0.013, 0.031, 0.049, 0.077):
+            bar = trimesh.creation.box((64.5, 12.0, 1.5)).apply_translation((dx, 0.0, 101.75))
+            start = pose.copy()
+            start[:3, 3] += pose[:3, 1] * (v.length / 2 - 40)
+            r = line_scan(Scene.from_groups({"busbars": bar}), "line_scan", start, 80.0, seed=1)
+            err.append(min_area_rect(r.points[r.points[:, 2] > 102.3][:, :2]).cx - dx)
+        return np.ptp(err)
+    assert worst(square) > 0.03
+    assert worst(v.pose) < 0.01

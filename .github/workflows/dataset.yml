@@ -1,11 +1,11 @@
-# Dataset v4 on GitHub's free runners ("V4G"). How to run it: cloud/github/README.md
-name: V4G Dataset
-run-name: V4G Dataset (${{ inputs.mode }})
+# Dataset v5 on GitHub's free runners ("V5G"). How to run it: cloud/github/README.md
+name: V5G Dataset
+run-name: V5G Dataset (${{ inputs.mode }})
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "smoke: tests, fixed known cases, one case per defect family. full: all of v4"
+        description: "smoke: tests, every known case, one case per defect family. full: all of v5"
         type: choice
         options: [smoke, full]
         default: smoke
@@ -31,6 +31,7 @@ jobs:
     outputs:
       first: ${{ steps.split.outputs.first }}
       rest: ${{ steps.split.outputs.rest }}
+      known: ${{ steps.split.outputs.known }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
@@ -53,19 +54,49 @@ jobs:
       - uses: ./.github/actions/setup
       - run: cd defectgen && python -m pytest -q tests
 
-  known-cases-fixed:
+  known:
     if: inputs.mode == 'smoke'
+    needs: plan
+    name: known-${{ matrix.job.id }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 6         # with `first`'s 6 and the tests: about 12 at once
+      matrix:
+        job: ${{ fromJson(needs.plan.outputs.known) }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: python defectgen/known_cases/run.py --setup fixed --uncapped --root out | tee known_cases.log
-      - if: always()
-        run: tail -5 known_cases.log >> "$GITHUB_STEP_SUMMARY"
+      - env:
+          SETUP: ${{ matrix.job.setup }}
+          SHARD: ${{ matrix.job.shard }}
+        # A case that got worse is the verdict of `known-cases` below, not a reason to stop here.
+        run: python defectgen/known_cases/run.py --setup "$SETUP" --shard "$SHARD" --uncapped --root out || test -f out/results.jsonl
       - if: always()
         uses: actions/upload-artifact@v7
-        with: {name: known-cases-fixed, path: out, retention-days: 30}
+        with: {name: "known-${{ matrix.job.id }}", path: out, retention-days: 7, overwrite: true}
+
+  known-cases:                # judges all of them together; a pass is what `full` asks for
+    if: ${{ !cancelled() && inputs.mode == 'smoke' }}
+    needs: known
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v8
+        with: {pattern: known-*, path: known, merge-multiple: true}
+      - run: python defectgen/known_cases/run.py --judge-only --root known | tee known_cases.log
+      - if: always()
+        run: |
+          { echo '```'; grep -E "^(FAIL|BETTER|MISSING)|pass, " known_cases.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cp data/known_cases_runs/LAST_PASS.json known/ || true
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: all-known-cases, path: known, retention-days: 90, overwrite: true}
+      - name: Every known case passed         # also red when a case is missing
+        run: test -f data/known_cases_runs/LAST_PASS.json
 
   first:
     needs: plan
@@ -74,7 +105,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 12        # of the 20 GitHub Free allows: stay well inside fair use
+      max-parallel: ${{ inputs.mode == 'smoke' && 6 || 12 }}        # of the 20 GitHub Free allows: stay well inside fair use
       matrix:
         job: ${{ fromJson(needs.plan.outputs.first) }}
     steps: &scan
@@ -143,11 +174,12 @@ jobs:
         run: |
           mkdir -p merged/logs; cp parts/*/logs/*.log merged/logs/ || true
           python cloud/github/merge.py parts merged --mode "$MODE" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Is the s1 plan as good as s0?
+      - name: Results per defect class
         if: inputs.mode == 'full'
         run: |
-          python -m defectgen.plan_accept --s1 merged/s1 --s0 merged/s0 --json merged/plan_accept.json | tee merged/plan_accept.txt
-          { echo '```'; cat merged/plan_accept.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p merged/validation
+          for x in fixed fixed+arm; do for y in pr grr; do
+            python -m defectgen.validate $y --root merged/s1 --setup $x | tee merged/validation/$y.$x.txt; done; done
       - if: always()
         uses: actions/upload-artifact@v7
-        with: {name: dataset-v4g, path: merged, retention-days: 90, overwrite: true}
+        with: {name: dataset-v5g, path: merged, retention-days: 90, overwrite: true}

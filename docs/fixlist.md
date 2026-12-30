@@ -330,6 +330,9 @@ CAD, not the detector. Write-up: `project_plan.md` §4B.6, "A strip that moves w
 | F11 | v4's arm column flies task 2.9's minimum-time plan, scored **with** the fixed pass: a `fixed+arm` setup, a plan-folder option, and an acceptance test for the one-point-under plan — **requested 26 Nov 2026 from the arm lane; first pass done 13 Dec 2026** (`--setups fixed+arm --plans`, `plan_accept.py`) | dataset setup + plan | the v4 fixed-vs-arm comparison at a real cycle time (2.7, 2.9) |
 | F12 | A part resting on a FOD chip never inherits the `fod` cause: weld damage FOD caused is labelled `unattributed` — **found 27 Nov 2026 by the Phase 3 lane; fixed 19 Dec 2026** | generator (labels) | which defect a bad seam is credited to (3.4's pre-weld reject credit); no detection result |
 | F13 | Two more in-spec / don't-care limits that still give bad welds: terminal tilt 0.248° (in spec) and FOD 0.10–0.15 mm (don't care) — **found 27 Nov 2026 by the Phase 3 lane** | spec (like F1) | the pre-weld gate's rules (3.4), the dataset's truth labels for those levels |
+| F14 | Fixed-line X reads in 0.05 mm steps, so the same cell or busbar shift is found or missed by luck of the placement — **fixed 30 Dec 2026**: the pallet sits 1° turned under the scanner | station design | cell and busbar position, cell yaw (1.9's 50 % %GRR; review G9) |
+| F15 | A wholly missing foam pad passed: two neighbouring cells' edge bands together excused the gap — **fixed 30 Dec 2026** (one cell at a time) | detector (from F10h's fix) | `missing_pad` detection |
+| F16 | A side-on wall sweep could spin freely in registration, up to 9.3°, and report a false "missing region" — **fixed 30 Dec 2026** (directions a view cannot hold keep the station pose) | detector | v4's arm false alarms (2 of 775) |
 
 ### F1 — Carrier seating vs busbar gap
 
@@ -814,3 +817,40 @@ until its welds are good (terminal tilt), or make that size must-find at pre-wel
 it and say so in the write-up's Limitations. Sourcing the real tolerances (D1) can move all three.
 Numbers to re-check after F2's Fusion fix, which changes some of these modules.
 
+### F14–F16 — What dataset v4 (V4G) showed (30 Dec 2026)
+
+V4G: all 775 cases on `fixed` and `fixed+arm`, plus the s0 comparison, in
+`data/dataset_v4g_52643340114/`. `plan_accept` accepted s1. The two setups scan separate placements
+(each is its own pallet load), so a defect found by one and missed by the other is not evidence that
+combining scans hurt. Every cell reading, and every pre-weld busbar reading, in `fixed+arm` came
+from the fixed scan: no arm view of those stages is fine enough in X.
+
+**F14 — X in 0.05 mm steps.** A pad's or busbar's edges are parallel to the laser line, so a whole edge
+falls between the same two profiles, 0.1 mm apart. 99 % of fixed busbar X readings lay on the 0.1 mm
+grid (σ of the error 0.042 mm against a 0.2 mm tolerance). Turning the module 1° in the scanner makes
+each edge cross several profiles, so its outline is placed far inside the pitch (the slanted edge of
+ISO 12233). `coverage.FIXED_YAW_DEG`. Measured on one shifted cell and one shifted busbar, 5
+placements: worst X error 43 µm square on, under 1 µm turned. A 0.05 mm pitch gave 7 µm in the one
+placement tried and doubles the scan. No extra scan time. Real parts will do less well: this is the
+ideal sensor and perfectly straight edges (dataset 2). Task 1.5's and 2.9's coverage maps were
+computed square on; the change to what the fixed line reaches has not been recomputed.
+
+**F15 — the missing pad.** F10h's fix gave each *measured* cell an edge band (0.25 mm plus its motion)
+in which residuals are put down to that motion. In `missing_pad` L0_1_s4 rounding (F14) made every cell
+read 0.05 mm off, so the bands of the two cells beside the missing pad covered over half of the 1.5 mm
+gap and the region was dropped. Now a region is judged against one cell's band at a time.
+
+**F16 — the spinning side sweep.** Each capture takes Z, roll and pitch from ICP on the housing it sees.
+A flat wall seen square-on looks the same turned about its own normal, so nothing holds that angle. It
+usually stayed at zero, but 4 of 510 post-weld `sweep_side_y-1_200` captures turned by 1.1° to 9.3°
+(and 2 pre-busbar `sweep_side_y+1_200` by 0.35°, with no alarm). The golden capture then missed the
+plate's corners. `detect.observable` keeps only the motion the points can hold (`icp.min_observed`).
+All 6 now stay at 0°.
+
+Known cases: 9 added (F14–F16), and `known_cases/run.py` can run `fixed+arm`.
+
+**Checked end to end (30 Dec):** 21 V4G cases rerun with the same seeds and placements. Three clean
+modules (one per stage) stay clean. All 8 missed cell, yaw, busbar and pad cases are found, both
+position false rejects pass, and both side-plate false alarms are gone. Of 6 weld and spatter cases, 3
+false rejects pass, 2 misses become partial, and 1 is unchanged. These cases were picked because they
+had failed, so the weld gains may be partly luck: V5G, on all 775, gives the rates. 200 tests pass.

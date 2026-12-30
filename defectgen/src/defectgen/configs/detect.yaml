@@ -104,6 +104,9 @@ icp:                         # fine alignment to the housing datum (§4B.4 step 
   max_corr: 0.5              # A  second pass, Tukey-weighted
   tukey: 0.05                # A  robust kernel width: defects are outliers, not signal
   iters: 50                  # A  per pass
+  min_observed: 0.001        # A  a direction of motion the housing points hold less than this (mean squared
+                             #    movement along the normals per unit motion; 1 = every point square to it)
+                             #    keeps the station's pose instead of ICP's (detect.observable)
   min_datum_points: 2000     # A  housing points needed to align at all; fewer and the fixture
                              #    pose stands
   identity_tol: 0.005        # A  mm: if the whole correction moves no point of the module more

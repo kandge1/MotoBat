@@ -315,7 +315,39 @@ def icp(src_pts: np.ndarray, dst_pts: np.ndarray, ref: "Reference", p: dict) -> 
                       (q["max_corr"], reg.TransformationEstimationPointToPlane(reg.TukeyLoss(k=q["tukey"])))):
         out = reg.registration_icp(src, dst, corr, t, est, crit)
         t = np.asarray(out.transformation).copy()
-    return t, {"fitness": float(out.fitness), "rmse_mm": float(out.inlier_rmse)}
+    t, free = observable(t, dst_pts, np.asarray(dst.normals), ref.cfg.module_l / 2, q["min_observed"])
+    return t, {"fitness": float(out.fitness), "rmse_mm": float(out.inlier_rmse), "unobserved_dof": free}
+
+
+def observable(t: np.ndarray, pts: np.ndarray, normals: np.ndarray, arm: float, floor: float) -> tuple[np.ndarray, int]:
+    """`t` with only the part of it that point-to-plane distances can see, and
+    how many of the six degrees of freedom they cannot.
+
+    A flat wall seen square-on looks the same slid along itself or turned about
+    its own normal, so nothing holds ICP there and rounding decides where it
+    ends. Usually that is no motion; in 4 of 510 post-weld side-plate sweeps it
+    was a turn of up to 9.3 degrees, the golden capture then missed the plate's
+    corners, and the real plate read as a "missing region" (v4, 30 Dec 2026).
+
+    A small motion (v, w) moves the point p along its normal n by n.v + (p x n).w,
+    so the 6x6 mean of those rows' outer products says how strongly each
+    direction is held. Directions below `floor` are taken out of `t`: they keep
+    the station's own pose. Rotations count as the movement they cause at `arm`
+    mm, so all six are in mm (degeneracy as in Zhang, Kaess & Singh, ICRA 2016)."""
+    from scipy.spatial.transform import Rotation
+
+    rows = np.hstack([normals, np.cross(pts, normals) / arm])
+    lam, vec = np.linalg.eigh(rows.T @ rows / len(rows))
+    seen = vec[:, lam >= floor]
+    free = 6 - seen.shape[1]
+    if not free:
+        return t, 0
+    x = np.concatenate([t[:3, 3], Rotation.from_matrix(t[:3, :3]).as_rotvec() * arm])
+    x = seen @ (seen.T @ x)
+    out = np.eye(4)
+    out[:3, :3] = Rotation.from_rotvec(x[3:] / arm).as_matrix()
+    out[:3, 3] = x[:3]
+    return out, free
 
 
 def _in_plane(t: np.ndarray) -> tuple[np.ndarray, float]:
@@ -1886,6 +1918,14 @@ class Detector:
             # a "missing region on aluminium_cap" on all 4 trials of one GRR part
             # (fixlist F10h, 18 Nov 2026). Only moved cells: an unmoved cap edge
             # keeps its full sensitivity to FOD and dents.
+            #
+            # Each cell's band is judged on its own: a moved edge explains residuals
+            # along that edge, not a gap between two. Pooled, two neighbours' bands
+            # (0.25 mm plus motion, each side) covered over half of the 1.5 mm foam
+            # gap between them, and a wholly missing pad was dropped as edge noise
+            # when rounding made every cell read 0.05 mm off (v4 missing_pad
+            # L0_1_s4, 30 Dec 2026).
+            cell_bands: list[list[tuple[Rect, float]]] = []
             for k in range(self.cfg.n_cells):
                 mo = self._motions.get(("cell", k))
                 if mo is None or not _moves(mo, self.p):
@@ -1895,8 +1935,7 @@ class Detector:
                 dyaw = float(np.degrees(np.arctan2(mo[1, 0], mo[0, 0])))
                 band = max(q["edge_band"], m.gold.spacing) + np.hypot(c[0] - g.cx, c[1] - g.cy) + \
                     np.radians(abs(dyaw)) * max(g.ex, g.ey) / 2
-                outlines.append((g, band))
-                outlines.append((Rect(float(c[0]), float(c[1]), dyaw, g.ex, g.ey), band))
+                cell_bands.append([(g, band), (Rect(float(c[0]), float(c[1]), dyaw, g.ex, g.ey), band)])
             # Weld beads too: alignment leaves up to half a profile pitch, and a
             # bead's ends and toes then leave slivers just like a part's edges.
             for pair in m.seams.values():
@@ -1938,6 +1977,7 @@ class Detector:
                     near_edge = _near_outline(pts[:, :2], outlines)
                     for rect in bare + judged:
                         near_edge |= _in_rect(pts[:, :2], rect, q["edge_band"])
+                    near_edge = _near_one_part(pts[:, :2], near_edge, cell_bands)
                     return (explained[scan_idx].sum() + near_edge.sum()) / max(len(pts), 1)
 
                 frac = edge_fraction(reg.scan_idx, reg.gold_pts)
@@ -2081,6 +2121,12 @@ def _near_outline(xy: np.ndarray, rects: list[tuple[Rect, float]]) -> np.ndarray
         inside_band = (np.abs(du) <= band) & (dv <= band) | (np.abs(dv) <= band) & (du <= band)
         near |= inside_band
     return near
+
+
+def _near_one_part(xy: np.ndarray, near: np.ndarray, parts: list[list[tuple[Rect, float]]]) -> np.ndarray:
+    """`near`, plus the points within reach of the one part of `parts` that
+    accounts for the most of them -- never of several parts pooled."""
+    return max((near | _near_outline(xy, bands) for bands in parts), key=np.count_nonzero, default=near)
 
 
 def scan_problem(path: Path, run: Path, stage: Stage) -> tuple[str, set]:

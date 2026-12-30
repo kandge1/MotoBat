@@ -8,6 +8,7 @@
 #              dont_care / clean: any outcome
 #   fa       the most false alarms allowed (accepted count; any rise fails)
 #   meas     the accepted measurement (mm or deg); a move > meas_tol warns, does not fail
+#   setup    fixed, arm (1.5's view plan) or fixed+arm (the accepted s1 plan of task 2.9)
 #   src      why it is here: a fixlist item (F6, F7, F8, ...), "targeted" (the L0-L2
 #            seed-0 sweep of every tolerance family, every level of FOD, damage and spatter,
 #            the binary classes), or "clean"
@@ -281,3 +282,13 @@ cases:
   - {setup: "arm", tier: "regress", family: "fixtures", name: "pre_busbar clean fixture y", tp: 0, fn: 0, fa: 0, src: [F8]}
   - {setup: "arm", tier: "regress", family: "fixtures", name: "pre_weld clean fixture y", tp: 0, fn: 0, fa: 0, src: [F8]}
   - {setup: "arm", tier: "regress", family: "fixtures", name: "post_weld clean fixture y", tp: 0, fn: 0, fa: 0, src: [F8]}
+  # v4 (V4G, 30 Dec 2026): X rounding (F14), pooled cell bands (F15), a free-spinning side sweep (F16)
+  - {setup: "fixed", tier: "pod", family: "cell_shift", name: "L2_0.22_s4", outcome: "hit", fa: 0, meas: null, src: [F14]}
+  - {setup: "fixed", tier: "pod", family: "cell_yaw", name: "L2_0.11_s1", outcome: "hit", fa: 0, meas: null, src: [F14]}
+  - {setup: "fixed", tier: "pod", family: "busbar_shift", name: "L2_0.22_s3", outcome: "hit", fa: 0, meas: null, src: [F14]}
+  - {setup: "fixed+arm", tier: "pod", family: "cell_shift", name: "L2_0.22_s4", outcome: "hit", fa: 0, meas: null, src: [F14]}
+  - {setup: "fixed+arm", tier: "pod", family: "busbar_shift", name: "L2_0.22_s1", outcome: "hit", fa: 0, meas: null, src: [F14]}
+  - {setup: "fixed+arm", tier: "pod", family: "cell_yaw", name: "L3_0.13_s3", outcome: "hit", fa: 0, meas: null, src: [F14]}
+  - {setup: "fixed+arm", tier: "pod", family: "missing_pad", name: "L0_1_s4", outcome: "hit", fa: 0, meas: null, src: [F15]}
+  - {setup: "fixed+arm", tier: "pod", family: "short_weld", name: "L6_0.3_s2", outcome: "hit", fa: 0, meas: null, src: [F16]}
+  - {setup: "fixed+arm", tier: "pod", family: "weld_path_drift", name: "L3_0.13_s2", outcome: "hit", fa: 0, meas: null, src: [F16]}

@@ -1,6 +1,6 @@
-"""Split dataset v4 into GitHub Actions jobs (.github/workflows/dataset.yml).
+"""Split dataset v5 into GitHub Actions jobs (.github/workflows/dataset.yml).
 
-    python cloud/github/plan.py smoke|full     # prints first=<json> and rest=<json>
+    python cloud/github/plan.py smoke|full     # prints first=, rest= and known=<json>
 
 A job is one `python -m defectgen.dataset ... --shard i/N`, so no case is ever run twice. It must
 finish well inside GitHub's 6 h per job, and `rest` must stay under 256 jobs (one matrix).
@@ -10,14 +10,14 @@ finish well inside GitHub's 6 h per job, and `rest` must stay under 256 jobs (on
 import json
 import sys
 
-# The classes s1 gave coverage up on: the ones the s0 comparison needs (data/chain_v4.sh).
-SUBSET = ("fod handling_damage carrier_seating spatter missing_weld short_weld seam_deviation "
-          "width_deviation reinforcement weld_path_drift weld_arc")
+# Only the s1 view plan: v4 compared it with s0 and accepted it (30 Dec 2026).
 # out folder (= plan), setup, tier, extra arguments, number of jobs
 SMOKE = [("s1", "fixed+arm", "pod", "--pilot", 10), ("s1", "fixed", "pod", "--pilot", 2)]
-CLEAN = [("s1", "fixed+arm", "clean", "", 10), ("s0", "fixed+arm", "clean", "", 10), ("s1", "fixed", "clean", "", 2)]
-REST = [("s1", "fixed+arm", "pod", "", 48), ("s0", "fixed+arm", "pod", f"--family {SUBSET}", 30),
-        ("s1", "fixed+arm", "grr", "", 15), ("s1", "fixed", "pod", "", 12), ("s1", "fixed", "grr", "", 4)]
+CLEAN = [("s1", "fixed+arm", "clean", "", 10), ("s1", "fixed", "clean", "", 2)]
+REST = [("s1", "fixed+arm", "pod", "", 48), ("s1", "fixed+arm", "grr", "", 15), ("s1", "fixed", "pod", "", 12), ("s1", "fixed", "grr", "", 4)]
+
+# The known cases, in a smoke run: setup and number of jobs. 135 arm cases took the laptop ~3 h.
+KNOWN = [("fixed", 2), ("arm", 9), ("fixed+arm", 1)]
 
 
 def jobs(steps):
@@ -32,3 +32,5 @@ if __name__ == "__main__":
     assert len(first) <= 256 and len(rest) <= 256
     print("first=" + json.dumps(first))
     print("rest=" + json.dumps(rest))
+    print("known=" + json.dumps([{"id": f"{s.replace('+', '_')}-{i}", "setup": s, "shard": f"{i}/{n}"}
+                                 for s, n in KNOWN for i in range(n)] if mode == "smoke" else []))

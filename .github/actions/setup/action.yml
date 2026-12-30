@@ -16,4 +16,5 @@ runs:
         uv pip install -q -c defectgen/requirements-lock.txt -e "defectgen[detect,dev]" pillow networkx
         # Same path as on the laptop: every score records the plan folder it was scanned from.
         for s in s1 s0; do mkdir -p data/plan29/$s/arm_fixed; cp cloud/github/plans/$s/* data/plan29/$s/arm_fixed/; done
+        mkdir -p data/coverage; cp cloud/github/plans/arm15/* data/coverage/
         nproc; free -g | head -2; df -h . | tail -1

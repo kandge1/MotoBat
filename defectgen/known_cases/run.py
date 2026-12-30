@@ -3,7 +3,7 @@ case, whether it did at least as well as accepted. Run from the repo root,
 memory-capped like any heavy job:
 
     systemd-run --user --scope -q -p MemoryMax=14G -p MemorySwapMax=0 \\
-        python defectgen/known_cases/run.py [--setup fixed|arm] [--src F7 ...] [--root DIR]
+        python defectgen/known_cases/run.py [--setup fixed|arm|fixed+arm] [--src F7 ...] [--root DIR]
 
 Exit status 0 only if every selected case passes. Results go under
 data/known_cases_runs/<date_time>/ (or --root); rerunning with the same --root
@@ -42,6 +42,9 @@ def code_hash() -> str:
         h.update(f"meshes/{f.name}".encode())
         h.update(f.read_bytes())
     return h.hexdigest()[:16]
+SETUPS = ("fixed", "arm", "fixed+arm")
+# `arm` flies 1.5's plan (dataset.PLANS); `fixed+arm` the accepted gap-filling plan (task 2.9, s1).
+PLAN_OF = {"fixed+arm": "data/plan29/s1/arm_fixed"}
 STAGES = ["pre_busbar", "pre_weld", "post_weld"]
 RANK = {"must_find": {"hit": 3, "partial": 2, "miss": 1, "not_covered": 1},
         "in_spec": {"pass": 2, "false_reject": 1}}
@@ -133,7 +136,9 @@ def judge(want: dict, got: dict, meas_tol: float) -> tuple[str, list[str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--setup", choices=["fixed", "arm"], default=None, help="only this setup")
+    ap.add_argument("--setup", choices=SETUPS, default=None, help="only this setup")
+    ap.add_argument("--shard", default=None, metavar="i/N",
+                    help="only every Nth selected case from the ith (cloud/github): judge the joined parts with --judge-only")
     ap.add_argument("--src", nargs="+", default=None, help="only cases tagged with one of these (F7, targeted, ...)")
     ap.add_argument("--root", default=None, help="results folder (default data/known_cases_runs/<now>); reuse to resume")
     ap.add_argument("--list", action="store_true", help="print the selected cases and exit")
@@ -158,6 +163,10 @@ def main() -> int:
     want = [c for c in spec["cases"]
             if (args.setup is None or c["setup"] == args.setup)
             and (args.src is None or set(c["src"]) & set(args.src))]
+    if args.shard:
+        i, n = map(int, args.shard.split("/"))
+        want.sort(key=lambda c: (c["setup"], c["tier"], c["family"], c["name"]))
+        want = want[i::n]
     if args.list:
         for c in want:
             print(c["setup"], c["tier"], c["family"], c["name"], c.get("outcome", f"TP>={c.get('tp')} FN<={c.get('fn')}"),
@@ -191,7 +200,7 @@ def main() -> int:
     tally = {"PASS": 0, "BETTER": 0, "FAIL": 0, "MISSING": 0}
     fails = []
     with open(os.devnull if args.judge_only else root / "results.jsonl", "a") as log:
-        for setup in ("fixed", "arm"):
+        for setup in SETUPS:
             mine = [c for c in want if c["setup"] == setup]
             if not mine:
                 continue
@@ -222,7 +231,7 @@ def main() -> int:
                             gc.collect()
                         got = r.run(setup, f)
                     else:
-                        run = run or Runner(q, [setup], root)
+                        run = run or Runner(q, [setup], root, PLAN_OF.get(setup))
                         if r.stage not in run._refs:
                             run._refs.clear()
                             gc.collect()
@@ -246,7 +255,7 @@ def main() -> int:
     for line in fails:
         print("  " + line)
     trusted = stamp.is_file() and stamp.read_text().strip() == code_at_start
-    if not fails and not tally["MISSING"] and args.setup is None and args.src is None:
+    if not fails and not tally["MISSING"] and args.setup is None and args.src is None and not args.shard:
         if not trusted:
             print(f"{root} is not stamped with this code (computed elsewhere): no pass recorded")
             return 1

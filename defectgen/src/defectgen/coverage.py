@@ -465,10 +465,25 @@ def candidates(cfg: Config, q: dict) -> list[View]:
     return views
 
 
+# Degrees between the module and the conveyor's travel (assumed station design). Square on, a
+# pad's or busbar's whole edge falls between the same two profiles, so X reads in half steps of
+# the 0.1 mm profile pitch: +/-0.05 mm against a 0.2 mm tolerance. Turned 1 degree, a 12 mm edge
+# crosses two profiles and a 22 mm one nearly four, each at another height along the edge, and
+# the outline places it far inside the pitch (the slanted edge of ISO 12233). Measured 30 Dec
+# 2026, one shifted cell and one shifted busbar, 5 placements: worst X error 43 um square on,
+# < 1 um turned, no extra scan time. The line is 180 mm for a 151 mm module, so the 6 mm of
+# sideways drift over the sweep stays inside it.
+FIXED_YAW_DEG = 1.0
+
+
 def fixed_baseline(cfg: Config) -> View:
-    """The Ranger3 station, exactly as scan.py and detection fly it."""
+    """The Ranger3 station, exactly as scan.py and detection fly it, with the
+    pallet turned FIXED_YAW_DEG under it."""
+    from .plan import rotation_z
+
     sensors, _ = load_params()
     start = looking_down(-cfg.module_l / 2 - 5, 0.0, cfg.z_terminal_top + sensors["line_scan"]["reference_distance"])
+    start = rotation_z(FIXED_YAW_DEG) @ start
     return View("fixed_line_scan", "line_scan", "sweep", start, cfg.module_l + 10,
                 pitch=sensors["line_scan"]["profile_pitch"])
 

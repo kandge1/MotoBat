@@ -203,7 +203,7 @@ the fixlist.
 | Arm assumes exact robot poses | Robot pose error is not modelled in 1.7. Add it after 2.5 gives real poses. | plan §4B.6 |
 | Flange as Fusion User Parameters; LJ-X 0.3 mm into the bracket (2.3) | Frames are already derived from the STEP (2.4); parameters only matter when 1.11 swaps a sensor class. CAD work. | status 2.3 |
 | HC10DT joint accelerations (2.7) | Not published by Yaskawa; a = 2·v_max assumed. 2.7 reports ×0.5 and ×2; ask Yaskawa or measure on a real arm. | joint_limits.yaml |
-| Dataset v4 arm column (2.9) | Runs on Vultr when funded (user, 26 Nov). Needs fixlist F11 (`fixed+arm` setup, plan folder) first. Cycle times stand without it; detection per class uses v3 until then. | fixlist F11 |
+| Dataset v4 arm column (2.9) | **Done 30 Dec 2026** on GitHub's free runners (V4G, `cloud/github/`): 1,920 results, s1 plan accepted. It exposed fixlist F14–F16, fixed the same day. v5 (V5G) reruns the same cases on the fixed code; use its numbers. | V5G run |
 | Gazebo sensor rates (2.6) | Lasers at 50 Hz, not 1 kHz, to keep real time with two lidars: clouds are visual (profiles 2–4 mm apart). Measurement stays in defectgen. | inspector_sensors.gazebo.xacro |
 | Arm snapshot false alarms (bowed plate, foam), **if not fixed in the first pass** | Only if the fix forces a rerun that would block 1.10. | plan §4B.6 |
 | Dataset 1 (v3) detector findings: FOD 0.4 escapes, foam false FOD, wrong-class calls, spatter partial, over-reads, scorer not counting wrong-class false alarms | Dataset 1 is used for Phases 2/3 as built. Fixed after v3 on the affected families; v4 (realism) starts from the fixed detector and rechecks them per factor. | fixlist F10 |
