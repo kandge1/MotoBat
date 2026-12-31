@@ -980,3 +980,47 @@ F17–F20. Their accepted values are raised so they can't slip back.
 before the busbars and before welding; after welding, where it also sweeps along Y, it does not. The fixed
 scanner had the same error (0.025 mm) until its 1° turn (F14). Its two reference sweeps run square to the
 module, so the same turn should remove it. That is a view-plan change, for the Phase 3 lane.
+
+### F23–F24 — What dataset V6G showed (31 Dec 2026)
+
+V6G (775 cases, code of F17–F22) let no bad module through with fixed + arm: 0 of 485, against 15 in V5G. It
+rejected 4 good modules of 290 and raised false alarms on 4 bad ones. Two causes explain 7 of those 8; the
+eighth is the old 0.007 mm false drop.
+
+**F23 — a tilted terminal taken for its cell moving.** A cell is placed from its two terminals' tops. A
+terminal stands 6 mm tall, so tilted 0.93° its top sits 6 × sin 0.93° = 0.1 mm to one side of its foot. The
+cell under it then read 0.05 mm off (the mean of the two terminals) without having moved. The module as
+measured is rebuilt from such readings, and a cell moved toward a side plate pushes the plate out, so the
+detector expected a 0.06 mm bulge that the scan did not show. That read as a 40 × 72 mm "missing region". It
+was hidden until F19 lowered the side sweeps' allowance from 0.1 to 0.05 mm. Now each terminal's lean is taken
+out before its cell is placed (`lean`), and the terminal in the rebuilt module tilts about its foot instead of
+its top.
+
+**F24 — a weld's allowed bow read as a drop.** Whatever differs from the golden bead on a bead the seam
+measurement read is put down to its shape (F6). That was decided scan by scan. From 60° a busbar's top shows
+as two strips of nearly equal size between the beads; the sweep takes one as the busbar and measures only the
+weld on it. Which one it takes is close to a tie, and can change between two runs on the same scan. On the
+other weld a 0.08 mm bow, inside the 0.10 limit, read as 0.067 mm of spatter: 3 of 5 such modules rejected.
+F19 exposed this one too. It is the same bead in every scan, so once any scan has read its shape, that counts
+in all of them. A bead no scan could read is still not excused.
+
+V6G's scoring did not count F24's rejections as false alarms: the false drop sits on the labelled weld, so it
+was "another finding there". The new known cases pin that count to 0 (`other: 0`).
+
+**Checked on V6G's own cases, same seeds and placements.**
+
+| Setup | Cases | V6G | Now |
+|---|---|---|---|
+| Fixed + arm, terminals tilted 0.93° | 5 | false alarms on 4 | on 0; the tilt still found in all 5 |
+| Fixed + arm, welds bowed 0.08 mm (allowed) | 5 | 3 rejected | 0 rejected |
+| Fixed + arm, drops of 0.15–0.3 mm | 15 | 67 of 75 drops found | the same 67 |
+| Arm alone, 7 families and clean modules | 12 | (second smoke run) | same result in all 12 |
+| Fixed scanner, 7 families, clean and gauge cases | 85 | | same result in all 85 |
+
+Taking the lean out adds the noise of the tilt reading to a cell's position: 0.0005 mm (1 sigma), at most
+0.0013 mm, over 14 cell-shift cases on the fixed scanner. The limit is 0.2 mm. 255 tests pass; the old detector
+fails the three new ones that cover these faults. The drops in the table include two at a weld's edge that only
+the 60° sweeps report, the ones F24 could have hidden. 7 known cases added (283 now).
+
+**Still open.** The 0.007 mm false drop (short_weld L1_0.08_s4, fixed + arm) and one false 6-point lump on a
+good weld (seam_deviation L0_0.125_s4, fixed scanner).

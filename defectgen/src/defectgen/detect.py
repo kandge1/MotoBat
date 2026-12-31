@@ -1714,7 +1714,7 @@ class Detector:
         uncovered: dict = {}
         # Each feature method records the correction that moves its part from
         # where it was designed to where it was measured.
-        self._motions, self._bead_motions = {}, {}
+        self._motions, self._bead_motions, self._shape_read = {}, {}, set()
         if self.stage == "pre_busbar":
             self._terminals_and_cells(per, findings, measurements, uncovered)
         else:
@@ -1794,18 +1794,19 @@ class Detector:
                 uncovered.setdefault("terminal", []).append(f"pin {t.pin}")
                 continue
             cap, pair, m = best
-            term[key] = _terminal_entry(cap, pair, t, p)
+            term[key] = _terminal_entry(cap, pair, t, p, cfg.terminal_h)
             term[key]["capable"] = capable(m.gold, cq["pos_tol"], p)
             if not term[key]["capable"]:
                 # The best view of this pad is too coarse to place it; a finer
                 # capture that also saw it places it instead.
                 fine = self._best(per, "terminals", key, cq["pos_tol"])
                 if fine is not None and _face_ok(fine[1].scan, fine[1].gold, p):
-                    term[key] = dict(_terminal_entry(fine[0], fine[1], t, p), capable=True)
+                    term[key] = dict(_terminal_entry(fine[0], fine[1], t, p, cfg.terminal_h), capable=True)
                     pair = fine[1]
             if term[key]["seen"]:
                 g = pair.gold
-                self._motions[("terminal", *key)] = _plane_motion(pair.scan.plane, g.plane, g.rect.cx, g.rect.cy)
+                self._motions[("terminal", *key)] = _plane_motion(pair.scan.plane, g.plane, g.rect.cx, g.rect.cy,
+                                                                  pivot_z=cfg.z_cell_top)
         meas["terminals"] = {f"{k[0]}{k[1]}": v for k, v in term.items()}
 
         # Terminal height: each row's heights after removing what the whole
@@ -1823,7 +1824,7 @@ class Detector:
                 if not row:
                     continue
                 e = {k: (term[k] if term.get(k, {}).get("capture") == cap.name
-                         else _terminal_entry(cap, m.terminals[k], sites[k], p)) for k in row}
+                         else _terminal_entry(cap, m.terminals[k], sites[k], p, cfg.terminal_h)) for k in row}
                 x = np.array([sites[k].centre[0] for k in row])
                 dz = np.array([e[k]["dz"] for k in row])
                 a, b, _ = fit_line(x, dz, floor=0.01)
@@ -1889,8 +1890,10 @@ class Detector:
             if len(keys_here) == 1 and len(placeable) == 2 and \
                     all({"x", "y", "yaw"} <= registered.get(term[key]["capture"], set()) for key in placeable):
                 keys_here = list(placeable)
+            # From where the terminals stand, not from their tops: a tilted one carries
+            # its top sideways, and its cell has not moved (fixlist F23).
             src = np.array([term[key]["gold_xy"] for key in keys_here])
-            dst = np.array([term[key]["xy"] for key in keys_here])
+            dst = np.array([np.subtract(term[key]["xy"], term[key]["lean"]) for key in keys_here])
             if len(keys_here) == 2:
                 r, tr = rigid_2d(src, dst)
                 dth = float(np.degrees(np.arctan2(r[1, 0], r[0, 0])))
@@ -2068,6 +2071,7 @@ class Detector:
                 if e["short"] > q["short_tol"] and not gapped:
                     found.append(("short_weld", e["short"]))
                 if "offset" in e:
+                    self._shape_read.add(i)
                     offset, sag, drift = e["offset"], e["sagitta"], e["drift"]
                     width, crown = e["width_change"], e["crown_change"]
                     if not gapped:
@@ -2108,6 +2112,7 @@ class Detector:
         finding or a measured pose already accounts for."""
         q = self.p["residual"]
         absorbing = [f for f in findings]
+        read = {i: rect for _, m, _, _ in per for i, rect in self._bead_rects(m) if i in self._shape_read}
         for cap, m, regions, _ in per:
             # What earlier captures already reported absorbs this one's regions
             # too: a drop both sensors saw is one defect, not two. Not within a
@@ -2180,15 +2185,12 @@ class Detector:
             # widest in-spec width. Drops on a bead are
             # `_lumps`' job, judged against the bead's own shape (F20). Reshaping the
             # beads instead is deferred (status_update.md, "Deferred to refine").
-            judged = []
-            for pair in m.seams.values():
-                g = pair.gold
-                if pair.scan is None or g is None or "centre_xy" not in g:
-                    continue
-                u = np.asarray(g["u"], float)
-                judged.append(Rect(float(g["centre_xy"][0]), float(g["centre_xy"][1]),
-                                   float(np.degrees(np.arctan2(u[1], u[0]))), float(g["nominal_length"]),
-                                   float(self.cfg.weld_stitch_w) * (1 + self.p["seam"]["width_tol"])))
+            #
+            # Whichever capture read the bead's shape, it is the same bead in all of
+            # them. From 60 degrees a busbar shows as two strips, and the sweep
+            # measured only the stitch on one: an in-spec 0.08 mm bow on the other
+            # read as spatter (3 of 5 modules, fixlist F24).
+            judged = list(read.values()) + [rect for i, rect in self._bead_rects(m) if i not in read]
             bare = short_bead_stretches(m.seams, self.p["seam"], self.cfg.weld_stitch_w)
             for reg in regions:
                 if self._absorbed(reg, absorbing):
@@ -2213,6 +2215,18 @@ class Detector:
                                         reg.location, reg.bounds, cap.name, f"{reg.kind} region on {reg.material}",
                                         {"area_mm2": reg.area, "points": reg.n, "peak_mm": reg.peak,
                                          "missing_fraction": reg.missing_fraction}))
+
+    def _bead_rects(self, m):
+        """(seam, where its bead may lie) for every stitch this capture measured, as
+        wide as the widest in-spec bead."""
+        for i, pair in m.seams.items():
+            g = pair.gold
+            if pair.scan is None or g is None or "centre_xy" not in g:
+                continue
+            u = np.asarray(g["u"], float)
+            yield i, Rect(float(g["centre_xy"][0]), float(g["centre_xy"][1]),
+                          float(np.degrees(np.arctan2(u[1], u[0]))), float(g["nominal_length"]),
+                          float(self.cfg.weld_stitch_w) * (1 + self.p["seam"]["width_tol"]))
 
     def _lumps(self, per, findings):
         """Drops on and beside beads (`bead_lumps`), from every capture that
@@ -2262,18 +2276,21 @@ class Detector:
         return "anomaly"
 
 
-def _plane_motion(scan: Plane, gold: Plane, x: float, y: float) -> np.ndarray:
+def _plane_motion(scan: Plane, gold: Plane, x: float, y: float, pivot_z: float | None = None) -> np.ndarray:
     """The rigid correction taking a part whose top was fitted as `gold` to
     one fitted as `scan`: tilt its normal onto the scan normal about the top's
-    point above (x, y), then lift it by the height difference there."""
+    point above (x, y), then lift it by the height difference there. A part that
+    tilts on its seat turns about `pivot_z`, below its top, which goes sideways."""
     ng, ns = gold.normal, scan.normal
     axis = np.cross(ng, ns)
     sin, cos = np.linalg.norm(axis), float(ng @ ns)
+    top = np.array([x, y, gold.z(x, y)])
     out = np.eye(4)
     if sin > 1e-12:
         out = trimesh.transformations.rotation_matrix(np.arctan2(sin, cos), axis / sin,
-                                                      (x, y, gold.z(x, y)))
-    out[2, 3] += scan.z(x, y) - gold.z(x, y)
+                                                      top if pivot_z is None else (x, y, pivot_z))
+    now = out[:3, :3] @ top + out[:3, 3]
+    out[2, 3] += scan.z(now[0], now[1]) - now[2]
     return out
 
 
@@ -2291,9 +2308,9 @@ def _moves(t: np.ndarray, p: dict) -> bool:
     return np.linalg.norm(t[:3, 3]) + angle * 200.0 > p["icp"]["identity_tol"]
 
 
-def _terminal_entry(cap: Capture, pair, t, p: dict) -> dict:
+def _terminal_entry(cap: Capture, pair, t, p: dict, height: float) -> dict:
     """One terminal as one capture saw it: height, tilt and outline motion
-    against the golden capture."""
+    against the golden capture. `height`: its top above the cell it stands on."""
     s, g = pair.scan, pair.gold
     entry = {"capture": cap.name, "pin": t.pin, "seen": _face_ok(s, g, p)}
     if entry["seen"]:
@@ -2303,6 +2320,8 @@ def _terminal_entry(cap: Capture, pair, t, p: dict) -> dict:
         entry.update(dz=float(zs - zg), z=float(zs), tilt_deg=tilt,
                      dx=s.rect.cx - g.rect.cx, dy=s.rect.cy - g.rect.cy,
                      xy=(s.rect.cx, s.rect.cy), gold_xy=(g.rect.cx, g.rect.cy),
+                     # How far its tilt alone carries the top sideways off its seat.
+                     lean=tuple(map(float, height * (s.plane.normal - g.plane.normal)[:2])),
                      dyaw_deg=s.rect.yaw_deg - g.rect.yaw_deg)
     return entry
 

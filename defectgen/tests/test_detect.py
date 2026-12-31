@@ -806,3 +806,62 @@ def test_a_finer_reference_scan_is_not_trusted_past_what_placement_reaches():
     allowed = misregistration(arm, 0.05, q["fixture_tol"], q["placed_tol"])
     assert allowed > 0.041                    # the worst placement error seen
     assert allowed < 0.1                      # and a 0.1 mm dent still shows (F19)
+
+
+# -- V6G's false alarms (fixlist F23, F24) ----------------------------------------
+
+def test_a_tilted_terminal_does_not_move_its_cell(parts, refs):
+    """The top of a terminal tilted 0.93 degrees sits 0.1 mm to one side of its seat.
+    Its cell was placed by it, and the module as measured then had a side plate
+    pushed out that was not: 4 of 5 such modules in V6G."""
+    report, _ = run("pre_busbar", [D.terminal_tilt(6, "pos", deg=0.93, axis="x")], parts, refs)
+    assert classes(report) == ["terminal_tilt"]
+    assert abs(report.measurements["terminals"]["6pos"]["dy"]) > 0.08       # the top did go sideways
+    cell = report.measurements["cells"][6]
+    assert np.hypot(cell["dx"], cell["dy"]) < 0.02
+
+
+def test_a_part_tilted_on_its_seat_keeps_its_foot_and_meets_the_measured_top():
+    from defectgen.detect import _plane_motion
+    from defectgen.fit import Plane
+
+    x, y, seat, top, tilt = 30.0, -57.5, 95.0, 101.0, np.radians(0.93)
+    n = np.array([0.0, -np.sin(tilt), np.cos(tilt)])
+    carried = np.array([x, y, seat + 0.2]) + (top - seat) * n               # lifted 0.2 mm onto its low edge
+    gold = Plane(x, y, top, 0.0, 0.0, 0.0, 100)
+    scan = Plane(*carried, 0.0, np.tan(tilt), 0.0, 100)
+    move = _plane_motion(scan, gold, x, y, pivot_z=seat)
+    assert (move @ [x, y, seat, 1.0])[:3] == pytest.approx((x, y, seat + 0.2), abs=1e-6)
+    assert (move @ [x, y, top, 1.0])[:3] == pytest.approx(carried, abs=1e-6)
+    # Without a seat it turns about its top, as a busbar or carrier plane does.
+    assert (_plane_motion(scan, gold, x, y) @ [x, y, top, 1.0])[:2] == pytest.approx((x, y), abs=1e-6)
+
+
+@pytest.mark.parametrize("w,shape_read,reported", [
+    (0.68, True, False),         # the bow's crest, on a bead another capture read within tolerance
+    (0.68, False, True),         # no capture read this bead's shape: nothing accounts for it
+    (1.20, True, True)])         # beside the bead
+def test_a_bead_read_by_one_capture_is_accounted_for_in_all(w, shape_read, reported):
+    """From 60 degrees a sweep measured one stitch of a pair, and the other's 0.08 mm
+    bow, in spec, read as spatter (3 of 5 modules in V6G)."""
+    from types import SimpleNamespace as N
+
+    from defectgen.detect import Detector, Region
+
+    det = object.__new__(Detector)
+    det.cfg, det.p, det.stage, det._motions = CFG, load_detect_params(), "post_weld", {}
+    det._shape_read = {3} if shape_read else set()
+    mids = np.arange(-7.875, 8.0, 0.25)
+    stitch = {"mids": mids, "has": np.abs(mids) <= 6.0, "length": 12.0, "nominal_length": 12.0,
+              "centre_xy": [70.0, -55.0], "u": [1.0, 0.0]}
+    spot = np.array([70.0 + 4.4, -55.0 - w, 102.57]) + 0.05 * np.array(
+        [[i, j / 4, 0.0] for i in range(-2, 3) for j in range(-2, 3)])
+    view = lambda name, seams, pts: (N(name=name, points=pts), N(  # noqa: E731
+        terminals={}, busbars={}, pads={}, carrier=None, seams=seams, gold=N(spacing=0.1)))
+    bump = Region("raised", 25, 0.05, 0.067, "copper_weld", 0.0, tuple(spot.mean(axis=0)),
+                  (tuple(spot.min(axis=0)), tuple(spot.max(axis=0))), np.arange(25), spot, 1.0, proud=True)
+    per = [(*view("above", {3: N(gold=stitch, scan=stitch)}, np.zeros((0, 3))), [], {}),
+           (*view("from the side", {}, spot), [bump], {})]
+    findings = []
+    det._regions(per, findings)
+    assert [f.cls for f in findings] == (["spatter"] if reported else [])

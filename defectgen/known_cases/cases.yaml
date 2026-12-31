@@ -312,3 +312,13 @@ cases:
   - {setup: "fixed", tier: "pod", family: "spatter", name: "L5_0.3_s1", outcome: "hit", fa: 0, meas: null, src: [F20]}
   - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L5_0.3_s0", outcome: "hit", fa: 0, meas: null, src: [F20]}
   - {setup: "fixed", tier: "pod", family: "spatter", name: "L5_0.3_s2", outcome: "hit", fa: 0, meas: null, src: [F21]}
+  # V6G (31 Dec 2026): a tilted terminal's top taken for its cell moving (F23); a weld's in-spec bow read as a drop by a
+  # sweep that did not measure that weld (F24). That false drop sits on the labelled weld, so only `other` catches it.
+  - {setup: "fixed+arm", tier: "pod", family: "terminal_tilt", name: "L6_0.93_s1", outcome: "hit", fa: 0, other: 0, meas: null, src: [F23]}
+  - {setup: "fixed+arm", tier: "pod", family: "terminal_tilt", name: "L6_0.93_s2", outcome: "hit", fa: 0, other: 0, meas: null, src: [F23]}
+  - {setup: "fixed+arm", tier: "pod", family: "weld_path_drift", name: "L1_0.08_s0", outcome: "pass", fa: 0, other: 0, meas: null, src: [F24]}
+  - {setup: "fixed+arm", tier: "pod", family: "weld_path_drift", name: "L1_0.08_s2", outcome: "pass", fa: 0, other: 0, meas: null, src: [F24]}
+  - {setup: "fixed+arm", tier: "pod", family: "weld_path_drift", name: "L1_0.08_s3", outcome: "pass", fa: 0, other: 0, meas: null, src: [F24]}
+  # real drops at a bead's edge, seen best by the same 60 degree sweeps: F24 must not excuse them
+  - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L5_0.3_s2", outcome: "hit", fa: 0, other: 0, meas: null, src: [F24]}
+  - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L5_0.3_s3", outcome: "hit", fa: 0, other: 0, meas: null, src: [F24]}
