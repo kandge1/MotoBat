@@ -20,7 +20,8 @@ the runners restricted. Run what is needed, not sweeps for their own sake.
 
 1. The workflow has to be on `main` before GitHub will start it.
 2. `bash cloud/github/start.sh smoke`: the tests, every known case (all three setups), and one case
-   per defect family on both setups. Read the `known-cases` job's summary, the time per case and the
+   per defect family on both setups. About 1.5 h: the quick checks first (~15 min), then the known cases
+   on all 12 machines. Read the `known-cases` job's summary, the time per case and the
    peak memory.
 3. `bash cloud/github/start.sh full`: refuses unless the known cases passed for exactly this code, in
    the smoke run or on the laptop. The 30 clean modules run first, per setup. The rest starts only if

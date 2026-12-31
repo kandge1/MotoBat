@@ -16,8 +16,9 @@ SMOKE = [("s1", "fixed+arm", "pod", "--pilot", 10), ("s1", "fixed", "pod", "--pi
 CLEAN = [("s1", "fixed+arm", "clean", "", 10), ("s1", "fixed", "clean", "", 2)]
 REST = [("s1", "fixed+arm", "pod", "", 48), ("s1", "fixed+arm", "grr", "", 15), ("s1", "fixed", "pod", "", 12), ("s1", "fixed", "grr", "", 4)]
 
-# The known cases, in a smoke run: setup and number of jobs. 135 arm cases took the laptop ~3 h.
-KNOWN = [("fixed", 2), ("arm", 9), ("fixed+arm", 1)]
+# The known cases, in a smoke run: setup and number of jobs. 20 arm jobs fill 12 machines best (~70 min for
+# all 276 cases, from the times of 30 Dec 2026); 9 left machines idle at the end (~91 min).
+KNOWN = [("fixed", 2), ("arm", 20), ("fixed+arm", 1)]
 
 
 def jobs(steps):
