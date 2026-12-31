@@ -16,17 +16,17 @@
 # Adding a failure: put its reproducing cases here with the outcome they SHOULD have and the
 # fixlist item, before fixing it. A fix is done when this whole file passes.
 # Accepted values come from the v3 gates (13 Nov 2026, detector F7 + F8); F9 gains raised and F10
-# cases added from dataset 1 (16 Nov 2026). An improvement
+# cases added from dataset 1 (16 Nov 2026); 13 raised after F14-F21 (30 Dec 2026). An improvement
 # prints BETTER: review it, then raise the accepted value here by hand.
 
 meas_tol: 0.01
 cases:
   - {setup: "fixed", tier: "pod", family: "cell_shift", name: "L0_0.1_s0", outcome: "pass", fa: 0, meas: 0.1448, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "cell_shift", name: "L1_0.16_s0", outcome: "pass", fa: 0, meas: 0.1134, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "cell_shift", name: "L2_0.22_s0", outcome: "miss", fa: 0, meas: 0.1826, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "cell_shift", name: "L2_0.22_s0", outcome: "hit", fa: 0, meas: 0.2137, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "cell_yaw", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0498, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "cell_yaw", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0997, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "cell_yaw", name: "L2_0.11_s0", outcome: "miss", fa: 0, meas: 0.0747, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "cell_yaw", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.11, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "terminal_height", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0503, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "terminal_height", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0795, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "terminal_height", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1101, src: [targeted]}
@@ -59,19 +59,19 @@ cases:
   - {setup: "fixed", tier: "pod", family: "carrier_seating", name: "L2_0.22_s0", outcome: "hit", fa: 0, meas: 0.22, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "short_weld", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0213, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "short_weld", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0638, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "short_weld", name: "L2_0.11_s0", outcome: "miss", fa: 0, meas: 0.0851, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "short_weld", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1057, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "seam_deviation", name: "L0_0.125_s0", outcome: "pass", fa: 0, meas: -0.1615, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "seam_deviation", name: "L1_0.2_s0", outcome: "pass", fa: 0, meas: 0.2063, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "seam_deviation", name: "L2_0.275_s0", outcome: "partial", fa: 0, meas: -0.2597, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "seam_deviation", name: "L2_0.275_s0", outcome: "hit", fa: 0, meas: -0.281, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "width_deviation", name: "L0_0.1_s0", outcome: "pass", fa: 0, meas: -0.1439, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "width_deviation", name: "L1_0.16_s0", outcome: "false_reject", fa: 0, meas: -0.2461, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "width_deviation", name: "L1_0.16_s0", outcome: "pass", fa: 0, meas: -0.1598, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "width_deviation", name: "L2_0.22_s0", outcome: "hit", fa: 0, meas: -0.3204, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "reinforcement", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: -0.0472, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "reinforcement", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0759, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "reinforcement", name: "L2_0.11_s0", outcome: "miss", fa: 0, meas: 0.099, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "reinforcement", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1074, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "weld_path_drift", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0441, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "weld_path_drift", name: "L1_0.08_s0", outcome: "false_reject", fa: 0, meas: 0.1106, src: [targeted]}
-  - {setup: "fixed", tier: "pod", family: "weld_path_drift", name: "L2_0.11_s0", outcome: "miss", fa: 0, meas: 0.0928, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "weld_path_drift", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0847, src: [targeted]}
+  - {setup: "fixed", tier: "pod", family: "weld_path_drift", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1178, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "weld_arc", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0526, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "weld_arc", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0515, src: [targeted]}
   - {setup: "fixed", tier: "pod", family: "weld_arc", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1562, src: [targeted]}
@@ -80,7 +80,7 @@ cases:
   - {setup: "fixed", tier: "pod", family: "spatter", name: "L2_0.1_s0", outcome: "not_found", fa: 0, meas: null, src: [F8]}
   - {setup: "fixed", tier: "pod", family: "spatter", name: "L3_0.15_s0", outcome: "partial", fa: 0, meas: null, src: [F8], note: "F7's dim-ray threshold lost the one drop found; region growing recovered it"}
   - {setup: "fixed", tier: "pod", family: "spatter", name: "L4_0.2_s0", outcome: "partial", fa: 0, meas: null, src: [F8], note: "F7's dim-ray threshold lost the one drop found; region growing recovered it"}
-  - {setup: "fixed", tier: "pod", family: "spatter", name: "L5_0.3_s0", outcome: "partial", fa: 0, meas: null, src: [F8]}
+  - {setup: "fixed", tier: "pod", family: "spatter", name: "L5_0.3_s0", outcome: "hit", fa: 0, meas: null, src: [F8]}
   - {setup: "fixed", tier: "pod", family: "missing_weld", name: "L0_1_s0", outcome: "hit", fa: 0, meas: null, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "cell_shift", name: "L0_0.1_s0", outcome: "pass", fa: 0, meas: 0.1025, src: [F7]}
   - {setup: "arm", tier: "pod", family: "cell_shift", name: "L1_0.16_s0", outcome: "pass", fa: 0, meas: 0.1604, src: [F7]}
@@ -135,7 +135,7 @@ cases:
   - {setup: "arm", tier: "pod", family: "carrier_seating", name: "L2_0.22_s0", outcome: "hit", fa: 0, meas: 0.22, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "short_weld", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0426, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "short_weld", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0638, src: [targeted]}
-  - {setup: "arm", tier: "pod", family: "short_weld", name: "L2_0.11_s0", outcome: "miss", fa: 0, meas: 0.0851, src: [targeted]}
+  - {setup: "arm", tier: "pod", family: "short_weld", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1105, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "seam_deviation", name: "L0_0.125_s0", outcome: "pass", fa: 0, meas: -0.1242, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "seam_deviation", name: "L1_0.2_s0", outcome: "pass", fa: 0, meas: 0.2027, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "seam_deviation", name: "L2_0.275_s0", outcome: "hit", fa: 0, meas: -0.2733, src: [targeted]}
@@ -144,19 +144,19 @@ cases:
   - {setup: "arm", tier: "pod", family: "width_deviation", name: "L2_0.22_s0", outcome: "hit", fa: 0, meas: -0.2417, src: [F6]}
   - {setup: "arm", tier: "pod", family: "reinforcement", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: -0.0465, src: [F6]}
   - {setup: "arm", tier: "pod", family: "reinforcement", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.073, src: [F6]}
-  - {setup: "arm", tier: "pod", family: "reinforcement", name: "L2_0.11_s0", outcome: "miss", fa: 0, meas: 0.0984, src: [F6]}
+  - {setup: "arm", tier: "pod", family: "reinforcement", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1092, src: [F6]}
   - {setup: "arm", tier: "pod", family: "weld_path_drift", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0591, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "weld_path_drift", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0629, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "weld_path_drift", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1107, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "weld_arc", name: "L0_0.05_s0", outcome: "pass", fa: 0, meas: 0.0534, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "weld_arc", name: "L1_0.08_s0", outcome: "pass", fa: 0, meas: 0.0808, src: [targeted]}
-  - {setup: "arm", tier: "pod", family: "weld_arc", name: "L2_0.11_s0", outcome: "miss", fa: 0, meas: 0.0951, src: [targeted]}
+  - {setup: "arm", tier: "pod", family: "weld_arc", name: "L2_0.11_s0", outcome: "hit", fa: 0, meas: 0.1108, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "spatter", name: "L0_0.05_s0", outcome: "not_found", fa: 0, meas: null, src: [F8]}
   - {setup: "arm", tier: "pod", family: "spatter", name: "L1_0.075_s0", outcome: "not_found", fa: 0, meas: null, src: [F8]}
   - {setup: "arm", tier: "pod", family: "spatter", name: "L2_0.1_s0", outcome: "not_found", fa: 0, meas: null, src: [F8]}
   - {setup: "arm", tier: "pod", family: "spatter", name: "L3_0.15_s0", outcome: "hit", fa: 0, meas: null, src: [F8]}
   - {setup: "arm", tier: "pod", family: "spatter", name: "L4_0.2_s0", outcome: "partial", fa: 0, meas: null, src: [F8]}
-  - {setup: "arm", tier: "pod", family: "spatter", name: "L5_0.3_s0", outcome: "partial", fa: 0, meas: null, src: [F8]}
+  - {setup: "arm", tier: "pod", family: "spatter", name: "L5_0.3_s0", outcome: "hit", fa: 0, meas: null, src: [F8]}
   - {setup: "arm", tier: "pod", family: "missing_weld", name: "L0_1_s0", outcome: "hit", fa: 0, meas: null, src: [targeted]}
   - {setup: "arm", tier: "pod", family: "cell_shift", name: "L0_0.1_s4", outcome: "pass", fa: 0, meas: null, src: [F7], note: "v2 had 504 false alarms (side-plate bulge / dim rays)"}
   - {setup: "arm", tier: "pod", family: "cell_shift", name: "L1_0.16_s1", outcome: "pass", fa: 0, meas: null, src: [F7], note: "v2 had 4 false alarms (side-plate bulge / dim rays)"}
@@ -202,7 +202,9 @@ cases:
   # drops too, and 15 v4 spatter cases find as many with the 1 degree turn as without (3, 17, 12 of 25 at
   # 0.15, 0.2, 0.3 mm; 30 Dec 2026). Only its false alarms count now; `pod` spatter cases judge detection.
   - {setup: "fixed", tier: "regress", family: "single", name: "post_weld spatter", tp: 0, fn: 10, fa: 0, src: [regress]}
-  - {setup: "fixed", tier: "regress", family: "single", name: "post_weld liftoff->weld", tp: 7, fn: 1, fa: 0, src: [regress]}
+  # Two of its eight labels are undercuts 0.0499 mm deep, inside the 0.05 limit: not reporting them is right.
+  # Before F17 and F18 they read 0.062-0.076 and that was accepted (30 Dec 2026).
+  - {setup: "fixed", tier: "regress", family: "single", name: "post_weld liftoff->weld", tp: 6, fn: 2, fa: 0, src: [regress]}
   - {setup: "fixed", tier: "regress", family: "fixture", name: "pre_busbar fixture + cell_placement", tp: 1, fn: 0, fa: 0, src: [F8]}
   - {setup: "fixed", tier: "regress", family: "fixture", name: "pre_busbar fixture + terminal_height", tp: 1, fn: 0, fa: 0, src: [F8]}
   - {setup: "fixed", tier: "regress", family: "fixture", name: "pre_weld fixture + carrier .3", tp: 1, fn: 0, fa: 0, src: [F8]}
@@ -266,7 +268,7 @@ cases:
   - {setup: "arm", tier: "regress", family: "single", name: "post_weld width_deviation", tp: 2, fn: 0, fa: 0, src: [regress]}
   - {setup: "arm", tier: "regress", family: "single", name: "post_weld reinforcement", tp: 2, fn: 0, fa: 0, src: [regress]}
   - {setup: "arm", tier: "regress", family: "single", name: "post_weld spatter", tp: 10, fn: 0, fa: 0, src: [regress]}
-  - {setup: "arm", tier: "regress", family: "single", name: "post_weld liftoff->weld", tp: 8, fn: 0, fa: 0, src: [regress]}
+  - {setup: "arm", tier: "regress", family: "single", name: "post_weld liftoff->weld", tp: 6, fn: 2, fa: 0, src: [regress]}
   - {setup: "fixed", tier: "regress", family: "fixtures", name: "pre_busbar clean fixture mirror", tp: 0, fn: 0, fa: 0, src: [F8]}
   - {setup: "fixed", tier: "regress", family: "fixtures", name: "pre_weld clean fixture mirror", tp: 0, fn: 0, fa: 0, src: [F8]}
   - {setup: "fixed", tier: "regress", family: "fixtures", name: "post_weld clean fixture mirror", tp: 0, fn: 0, fa: 0, src: [F8]}

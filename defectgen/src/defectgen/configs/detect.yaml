@@ -41,6 +41,8 @@ residual:                    # per-ray residual against the golden capture (§4B
                              #    regions mostly within misregistration reach of one are not defects
   fixture_tol: 0.10          # A  mm: how far the module may sit off its datum when no capture
                              #    resolves it (the pallet's repeatability bound; source it, §3.7.9)
+  placed_tol: 0.05           # A  mm: ... and at least this once the housing strips placed it. Worst seen:
+                             #    0.034 fixed, 0.035 fixed+arm, 0.041 arm alone (fixlist F22)
   edge_band: 0.25            # A  residuals this close to a measured outline belong to its pose,
                              #    widened by how far that part actually moved
   edge_min_rise: 0.06        # A  mm: on an edge, a small raised group is a drop or particle if it stands

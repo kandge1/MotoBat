@@ -603,17 +603,20 @@ def align(cap: Capture, gold: Golden | None, ref: "Reference", p: dict,
     return t, info
 
 
-def misregistration(icp: dict, spacing: float, fixture_tol: float) -> float:
+def misregistration(icp: dict, spacing: float, fixture_tol: float, placed_tol: float) -> float:
     """How far an aligned capture may still sit from the module, mm: half a sample
-    of the scan whose housing strips fixed X, Y and yaw, else the fixture's own
-    tolerance (an axis kept the fixture pose).
+    of the scan whose housing strips fixed X, Y and yaw, but at least `placed_tol`;
+    else the fixture's own tolerance (an axis kept the fixture pose).
 
     That scan's sample, not this capture's own: a 0.2 mm side sweep placed by the
     0.1 mm fixed pass was allowed 0.1 mm, exactly the depth of the side-plate dents
-    it then missed with 0.001 mm of noise (fixlist F19). In V5G's 9,805 captures the
-    module was never more than 0.037 mm from where alignment put it."""
+    it then missed with 0.001 mm of noise (fixlist F19).
+
+    At least `placed_tol`, because a finer scan does not place the module better in
+    proportion: the arm's own 0.05 mm sweeps leave it up to 0.041 mm off, and held
+    to 0.025 the whole end plates of good modules read as defects (fixlist F22)."""
     if {"x", "y", "yaw"} <= set(icp.get("registered_axes", [])):
-        return icp.get("datum_spacing_mm", spacing) / 2
+        return max(icp.get("datum_spacing_mm", spacing) / 2, placed_tol)
     return max(spacing / 2, fixture_tol)
 
 
@@ -1728,7 +1731,8 @@ class Detector:
         for i, (cap, m, _, info) in enumerate(per):
             t0 = time.perf_counter()
             pred = self.ref.as_measured(cap, moved, beads, scene) if scene else self.ref.golden(cap)
-            misreg = misregistration(info.get("icp", {}), pred.spacing, self.p["residual"]["fixture_tol"])
+            misreg = misregistration(info.get("icp", {}), pred.spacing, self.p["residual"]["fixture_tol"],
+                                     self.p["residual"]["placed_tol"])
             regions, info["residual"] = residuals(cap, pred, self.p, misreg=misreg)
             info["residual"]["misregistration_mm"] = misreg
             del pred

@@ -789,6 +789,20 @@ def test_a_sweep_is_trusted_as_far_as_the_scan_that_placed_it():
     from defectgen.detect import misregistration
 
     placed = {"registered_axes": ["x", "y", "yaw"], "datum_spacing_mm": 0.1}
-    assert misregistration(placed, 0.2, 0.10) == pytest.approx(0.05)          # side sweep, placed by the fixed pass
-    assert misregistration({**placed, "datum_spacing_mm": 0.2}, 0.1, 0.10) == pytest.approx(0.10)
-    assert misregistration({"registered_axes": ["x"]}, 0.05, 0.10) == 0.10    # Y and yaw still the fixture's
+    tol = {"fixture_tol": 0.10, "placed_tol": 0.05}
+    assert misregistration(placed, 0.2, **tol) == pytest.approx(0.05)          # side sweep, placed by the fixed pass
+    assert misregistration({**placed, "datum_spacing_mm": 0.2}, 0.1, **tol) == pytest.approx(0.10)
+    assert misregistration({"registered_axes": ["x"]}, 0.05, **tol) == 0.10    # Y and yaw still the fixture's
+
+
+def test_a_finer_reference_scan_is_not_trusted_past_what_placement_reaches():
+    """The arm alone places the module from its own 0.05 mm sweeps and leaves it up
+    to 0.041 mm off. Allowed half a sample, 0.025, the end plates of a good module
+    gave 2,655 false alarms (fixlist F22)."""
+    from defectgen.detect import load_detect_params, misregistration
+
+    q = load_detect_params()["residual"]
+    arm = {"registered_axes": ["x", "y", "yaw"], "datum_spacing_mm": 0.05}
+    allowed = misregistration(arm, 0.05, q["fixture_tol"], q["placed_tol"])
+    assert allowed > 0.041                    # the worst placement error seen
+    assert allowed < 0.1                      # and a 0.1 mm dent still shows (F19)

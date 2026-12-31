@@ -899,7 +899,8 @@ compared case by case with later ones. Pre-busbar and pre-weld results are unaff
 might still be out of place: half a sample of the scan that placed it. The code used the sample of the scan
 being judged. The side sweeps are coarse (0.2 mm) but are placed by the fixed pass (0.1 mm), so they were
 allowed 0.1 mm, exactly the depth of the dents they missed, with 0.001 mm of noise. They are now allowed
-0.05. Over V5G's 9,805 captures the worst placement error was 0.037 mm.
+0.05. Over V5G's 9,805 captures the worst placement error was 0.037 mm. That covers the fixed
+scanner and fixed + arm only; the arm alone broke this rule (F22).
 
 **F20 — drops on and beside beads.** Whatever differs from the golden bead on a bead is put down to its
 shape, because an in-spec bead may be 0.1 mm higher or 20 % wider (F6). Drops went with it, seen at their
@@ -944,3 +945,38 @@ fixes: V6G, on all 775, gives the rates, and the held-out set (1.13) is the real
 drop at all. No rule can find them. The coverage map scores two of the three as looked at, so they count as
 misses. One false alarm of 0.007 mm. A −0.3 mm crown leaves no bead and is called
 `missing_weld`. The fixed scanner finds 3 of 19 drops of 0.15 mm on open surfaces; the arm finds 18.
+
+### F22 — What V6G's smoke run showed: the arm alone (30 Dec 2026)
+
+The smoke run failed 20 of 276 known cases: 18 for one cause, F19's new rule, all on the arm alone. V6G scans
+with the fixed scanner and with fixed + arm, so none of these would have reached it, but the rule is shared.
+
+**The cause.** F19 lets a module sit half a sample from where alignment put it: half a sample of the scan
+that placed it. The fixed pass samples every 0.1 mm, so 0.05. The arm's own reference sweeps sample every
+0.05, so 0.025. But a finer scan did not place the module better in proportion: the end plates of good
+modules sat about 0.03 mm out and read as thousands of defects (2,655 on one clean module). F19 was checked on
+the fixed scanner and fixed + arm only.
+
+| Placement by | Worst error in X or Y | Allowed by F19 | Allowed now |
+|---|---|---|---|
+| Fixed scanner (V5G, 775 scans) | 0.034 mm | 0.05 | 0.05 |
+| Fixed + arm (V5G, 9,030 captures) | 0.035 mm | 0.05 | 0.05 |
+| Arm alone (smoke run, 1,238 captures) | 0.041 mm | 0.025 | 0.05 |
+
+**The fix.** Never less than 0.05 (`residual.placed_tol`). Fixed and fixed + arm were allowed exactly that
+already, so their results do not change.
+
+Checked on six of the 18 cases, among them the worst (4,064 false alarms) and the clean module: 0 false alarms
+in all six, and all four defects still found. 250 tests pass. The next smoke run covers the other 12.
+
+**The two other failures** are one lifted busbar's welds, on two setups. Two of the undercuts they are scored
+on are 0.0499 mm deep, inside the 0.05 limit. They used to read 0.062–0.076 and were reported, and that was the
+accepted result. They now read inside the limit and are not. The accepted counts were wrong and are corrected.
+
+13 cases came out better than accepted, 9 on the fixed scanner and 4 on the arm, after the 1° turn and
+F17–F20. Their accepted values are raised so they can't slip back.
+
+**Still open.** The arm alone places the module 0.012–0.016 mm too far toward −X on average, up to 0.036,
+before the busbars and before welding; after welding, where it also sweeps along Y, it does not. The fixed
+scanner had the same error (0.025 mm) until its 1° turn (F14). Its two reference sweeps run square to the
+module, so the same turn should remove it. That is a view-plan change, for the Phase 3 lane.
