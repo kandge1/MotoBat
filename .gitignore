@@ -47,3 +47,6 @@ _book
 *.epub
 *.mobi
 *.pdf
+
+# Vendor CAD (Rexroth, SICK, ...): no redistribution terms found, keep local. See docs/visual_models.md.
+cad/vendor/
