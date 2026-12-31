@@ -1,11 +1,11 @@
-# Dataset v6 on GitHub's free runners ("V6G"). How to run it: cloud/github/README.md
-name: V6G Dataset
-run-name: V6G Dataset (${{ inputs.mode }})
+# Dataset v7 on GitHub's free runners ("V7G"). How to run it: cloud/github/README.md
+name: V7G Dataset
+run-name: V7G Dataset (${{ inputs.mode }})
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "smoke: tests, every known case, one case per defect family. full: all of v6"
+        description: "smoke: tests, every known case, one case per defect family. full: all of v7"
         type: choice
         options: [smoke, full]
         default: smoke
@@ -54,7 +54,7 @@ jobs:
       - uses: ./.github/actions/setup
       - run: cd defectgen && python -m pytest -q tests
 
-  known:                      # after the quick checks, which fill the 12 machines on their own
+  known:                      # after the quick checks, which nearly fill the 16 machines on their own
     if: ${{ !cancelled() && inputs.mode == 'smoke' && needs.plan.result == 'success' }}
     needs: [plan, tests, first, collect]
     name: known-${{ matrix.job.id }}
@@ -62,7 +62,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
-      max-parallel: 12        # nothing else is running by now
+      max-parallel: 16        # nothing else is running by now
       matrix:
         job: ${{ fromJson(needs.plan.outputs.known) }}
     steps:
@@ -105,7 +105,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.mode == 'smoke' && 11 || 12 }}        # of the 20 GitHub Free allows: stay well inside fair use
+      max-parallel: ${{ inputs.mode == 'smoke' && 15 || 16 }}        # of the 20 GitHub Free allows
       matrix:
         job: ${{ fromJson(needs.plan.outputs.first) }}
     steps: &scan
@@ -155,7 +155,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 12        # of the 20 GitHub Free allows: stay well inside fair use
+      max-parallel: 16        # of the 20 GitHub Free allows
       matrix:
         job: ${{ fromJson(needs.plan.outputs.rest) }}
     steps: *scan
@@ -182,4 +182,4 @@ jobs:
             python -m defectgen.validate $y --root merged/s1 --setup $x | tee merged/validation/$y.$x.txt; done; done
       - if: always()
         uses: actions/upload-artifact@v7
-        with: {name: dataset-v6g, path: merged, retention-days: 90, overwrite: true}
+        with: {name: dataset-v7g, path: merged, retention-days: 90, overwrite: true}

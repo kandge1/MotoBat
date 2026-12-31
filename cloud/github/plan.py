@@ -1,4 +1,4 @@
-"""Split dataset v6 into GitHub Actions jobs (.github/workflows/dataset.yml).
+"""Split dataset v7 into GitHub Actions jobs (.github/workflows/dataset.yml).
 
     python cloud/github/plan.py smoke|full     # prints first=, rest= and known=<json>
 
@@ -16,9 +16,9 @@ SMOKE = [("s1", "fixed+arm", "pod", "--pilot", 10), ("s1", "fixed", "pod", "--pi
 CLEAN = [("s1", "fixed+arm", "clean", "", 10), ("s1", "fixed", "clean", "", 2)]
 REST = [("s1", "fixed+arm", "pod", "", 48), ("s1", "fixed+arm", "grr", "", 15), ("s1", "fixed", "pod", "", 12), ("s1", "fixed", "grr", "", 4)]
 
-# The known cases, in a smoke run: setup and number of jobs. 20 arm jobs fill 12 machines best (~70 min for
-# all 276 cases, from the times of 30 Dec 2026); 9 left machines idle at the end (~91 min).
-KNOWN = [("fixed", 2), ("arm", 20), ("fixed+arm", 1)]
+# The known cases, in a smoke run: setup and number of jobs. One job on each of the 16 machines is quickest
+# (~1 h for all 283 cases, from the times of 31 Dec 2026): with more jobs, some start late and run on alone.
+KNOWN = [("fixed", 2), ("arm", 13), ("fixed+arm", 1)]
 
 
 def jobs(steps):

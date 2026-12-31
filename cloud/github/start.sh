@@ -1,6 +1,6 @@
 #!/bin/bash
-# Start dataset v6 on GitHub's free runners (cloud/github/README.md).
-#   bash cloud/github/start.sh smoke [branch]    # ~1-2 h: do this first
+# Start dataset v7 on GitHub's free runners (cloud/github/README.md).
+#   bash cloud/github/start.sh smoke [branch]    # ~1¼ h: do this first
 #   bash cloud/github/start.sh full  [branch]    # needs a full known-cases pass for this code:
 #                                                  the smoke run's, or one made here
 # Runs the code on GitHub (branch, default main), not the files here: push first.

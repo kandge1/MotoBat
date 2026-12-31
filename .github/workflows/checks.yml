@@ -1,0 +1,60 @@
+# Reruns chosen cases with a detector change that is not committed yet. How to use it: cloud/github/README.md
+name: Pre-V7G Checks
+run-name: "Pre-V7G Checks: ${{ inputs.label }}"
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: "what is being checked"
+        required: true
+      jobs:
+        description: "machines, as a JSON list: [0, 1, ...] (cloud/github/checks.py fills in this and the rest)"
+        required: true
+      cases:
+        description: "one '<setup> <tier>/<family>/<name>' per line, gzip + base64"
+        required: true
+      patch:
+        description: "git diff against this branch, gzip + base64"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: dataset        # the same as dataset.yml, so the two never run at once and 16 machines stay 16
+defaults:
+  run:
+    shell: bash        # with pipefail
+env:
+  DEFECTGEN_THREADS: 4
+
+jobs:
+  check:
+    name: check-${{ matrix.job }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 16        # of the 20 GitHub Free allows
+      matrix:
+        job: ${{ fromJson(inputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Put in the change under test
+        if: inputs.patch != ''
+        env:
+          PATCH: ${{ inputs.patch }}
+        run: |
+          mkdir -p out/patch
+          base64 -d <<< "$PATCH" | gunzip > out/patch/change.diff
+          git apply --index out/patch/change.diff
+          git diff --cached --stat
+      - uses: ./.github/actions/setup
+      - name: Scan and detect
+        env:
+          CASES: ${{ inputs.cases }}
+          SHARE: ${{ strategy.job-index }}/${{ strategy.job-total }}
+        run: python cloud/github/checks.py run "$SHARE"
+      - if: always()
+        run: rm -rf out/*/_spill
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: "check-${{ matrix.job }}", path: out, retention-days: 30, overwrite: true}

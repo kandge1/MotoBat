@@ -1,0 +1,140 @@
+"""Rerun chosen cases on GitHub with a detector change that is not committed yet ("Pre-V7G Checks",
+.github/workflows/checks.yml).
+
+    python cloud/github/checks.py start LABEL LIST [--dry]   # here: LIST has one "<setup> <tier>/<family>/<name>" per line
+    python cloud/github/checks.py get [RUN_ID]               # here: -> data/checks_<run id>/{fixed,fixed_arm,arm}/
+    python cloud/github/checks.py run I/N                    # on GitHub: the I-th of N shares, into out/
+
+`start` sends the difference between the files here and `main` on GitHub, under defectgen/, with the run.
+Anyone can read it there, like everything else in a public repository.
+A check is for trying things out. It never stands in for the smoke run, which tests what was committed.
+"""
+import argparse
+import base64
+import gzip
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+MACHINES = 16                                               # as max-parallel in the workflows
+SECONDS = {"fixed": 35, "fixed+arm": 165, "arm": 250}       # mean per case, V6G and its smoke run
+PLANS = {"fixed": "data/plan29/s1/arm_fixed", "fixed+arm": "data/plan29/s1/arm_fixed", "arm": None}   # None: 1.5's
+
+
+def pack(text: str) -> str:
+    return base64.b64encode(gzip.compress(text.encode(), 9, mtime=0)).decode()
+
+
+def unpack(text: str) -> str:
+    return gzip.decompress(base64.b64decode(text)).decode()
+
+
+def read(text: str) -> list[tuple]:
+    """[(setup, tier, family, name)], each once, in the order given."""
+    rows = [line.split() for line in text.splitlines() if line.strip()]
+    for r in rows:
+        if len(r) != 2 or r[0] not in SECONDS or r[1].count("/") != 2:
+            sys.exit(f"not '<setup> <tier>/<family>/<name>': {' '.join(r)}")
+    return list(dict.fromkeys((s, *c.split("/")) for s, c in rows))
+
+
+def shares(cases: list[tuple], n: int) -> list[list[tuple]]:
+    """Split over n machines, longest cases first, each to the machine with the least to do."""
+    out, load = [[] for _ in range(n)], [0] * n
+    for c in sorted(cases, key=lambda c: (-SECONDS[c[0]], c)):
+        i = load.index(min(load))
+        out[i].append(c)
+        load[i] += SECONDS[c[0]]
+    return out
+
+
+def sh(*cmd: str) -> str:
+    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+
+
+def start(label: str, cases: list[tuple], dry: bool) -> None:
+    sh("git", "fetch", "-q", "origin", "main")
+    new = sh("git", "ls-files", "--others", "--exclude-standard", "defectgen/src")
+    if new:
+        sys.exit(f"git does not know these files, so they would not be sent (git add -N them first):\n{new}")
+    patch = sh("git", "diff", "--binary", "origin/main", "--", "defectgen")
+    n = min(MACHINES, len(cases))
+    longest = max(sum(SECONDS[c[0]] for c in s) for s in shares(cases, n))
+    inputs = {"label": label, "patch": pack(patch) if patch else "", "jobs": json.dumps(list(range(n))),
+              "cases": pack("\n".join(f"{c[0]} {'/'.join(c[1:])}" for c in cases))}
+    size = len(json.dumps(inputs))
+    print(sh("git", "diff", "--stat", "origin/main", "--", "defectgen") or "no change against main")
+    print(f"{len(cases)} cases on {n} machines, about {longest / 60 + 4:.0f} min; {size} of 65535 characters")
+    if size > 65000:
+        sys.exit("too large for one run: commit and push part of it first")
+    if dry:
+        return
+    subprocess.run(["gh", "workflow", "run", "checks.yml", "--ref", "main", "--json"], input=json.dumps(inputs),
+                   text=True, check=True)
+
+
+def run(share: str) -> int:
+    """The cases of one machine, from $CASES. A case that breaks is reported at the end; the rest still run."""
+    from defectgen.dataset import Runner, clean_cases, grr_cases, load_dataset_params, pod_cases
+    from defectgen.detect import load_detect_params
+    i, n = map(int, share.split("/"))
+    q, dp = load_dataset_params(), load_detect_params()
+    recipes = {(r.tier, r.family, r.name): r for r in pod_cases(q, dp) + clean_cases(q) + grr_cases(q, dp)}
+    cases = read(unpack(os.environ["CASES"]))
+    unknown = [c for c in cases if c[1:] not in recipes]
+    if unknown:
+        sys.exit(f"the dataset has no such cases: {unknown}")
+    runners, broken = {}, []
+    for c in shares(cases, n)[i]:
+        setup = c[0]
+        if setup not in runners:
+            runners[setup] = Runner(setups=[setup], root=Path("out") / setup.replace("+", "_"), plans=PLANS[setup])
+        try:
+            runners[setup].run(recipes[c[1:]])
+            print("done", *c, flush=True)
+        except Exception as e:
+            broken.append(c)
+            print("::error::" + " ".join(c), repr(e), flush=True)
+    return 1 if broken else 0
+
+
+def get(run_id: str | None) -> None:
+    run_id = run_id or sh("gh", "run", "list", "--workflow", "checks.yml", "--limit", "1", "--json", "databaseId",
+                          "--jq", ".[0].databaseId").strip()
+    to = Path(f"data/checks_{run_id}")
+    if to.exists():
+        sys.exit(f"{to} exists already")
+    parts = to / "parts"
+    subprocess.run(["gh", "run", "download", run_id, "--pattern", "check-*", "--dir", str(parts)], check=True)
+    for f in sorted(p for p in parts.rglob("*") if p.is_file()):
+        dest = to / Path(*f.relative_to(parts).parts[1:])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if f.name == "index.jsonl" and dest.exists():
+            dest.write_text(dest.read_text() + f.read_text())
+            f.unlink()
+        else:
+            f.rename(dest)
+    for d in sorted((p for p in parts.rglob("*") if p.is_dir()), reverse=True):
+        d.rmdir()
+    parts.rmdir()
+    print(f"{sum(1 for _ in to.rglob('*.score.json'))} cases -> {to}")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="do", required=True)
+    s = sub.add_parser("start")
+    s.add_argument("label")
+    s.add_argument("list", type=Path)
+    s.add_argument("--dry", action="store_true", help="show what would be sent, and stop")
+    sub.add_parser("run").add_argument("share", metavar="I/N")
+    sub.add_parser("get").add_argument("run_id", nargs="?")
+    a = ap.parse_args()
+    if a.do == "start":
+        start(a.label, read(a.list.read_text()), a.dry)
+    elif a.do == "get":
+        get(a.run_id)
+    else:
+        sys.exit(run(a.share))
