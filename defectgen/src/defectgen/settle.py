@@ -433,8 +433,6 @@ def settle(plan: Plan, parts: dict[str, trimesh.Trimesh], force: bool = False) -
                     _carry_cmc(plan, delta)
                     dirty.add("cmc")
 
-    _land_spatter(plan, parts)
-
 
 def _carry_cmc(plan: Plan, delta: np.ndarray) -> None:
     """The CMC is pegged to the carrier, so wherever the carrier goes it goes."""
@@ -460,6 +458,15 @@ def _inherit(plan: Plan, parts, placement: Placement, kinds, contacts: np.ndarra
         top = AxisCaster(world_mesh(plan, parts, other), 2).extreme(contacts, highest=True)
         if np.any(np.abs(top - contacts[:, 2]) < CONTACT_TOL):
             mine |= plan.influence[other.ref]
+    # A chip is a support too (`_supports`): a carrier tipped on a FOD chip owes it the
+    # chip's defect class (fixlist F12). The class comes from the defect that made it.
+    made_by = {t.particle: d.cls for d, t in zip(plan.defects, plan.targets) if t.particle is not None}
+    for i, p in enumerate(plan.particles):
+        if p.kind not in SUPPORT_PARTICLES or i not in made_by:
+            continue
+        top = AxisCaster(particle_mesh(p), 2).extreme(contacts, highest=True)
+        if np.any(np.abs(top - contacts[:, 2]) < CONTACT_TOL):
+            mine.add(made_by[i])
 
 
 def _carry_seams(plan: Plan, busbar_index: int, delta: np.ndarray) -> None:
@@ -468,10 +475,13 @@ def _carry_seams(plan: Plan, busbar_index: int, delta: np.ndarray) -> None:
             seam.centre = (delta @ np.append(seam.centre, 1.0))[:3]
 
 
-def _land_spatter(plan: Plan, parts) -> None:
+def land_spatter(plan: Plan, parts) -> None:
     """Spatter is placed before settling, beside seams that may since have
     moved; drop each droplet onto whatever surface is now below it, half-sunk
-    as a fused droplet is."""
+    as a fused droplet is. Runs after weld.lay: a drop that falls on a bead sits
+    on the bead. Landed before the beads were laid, it sat on the busbar inside
+    one, and 8 of the 16 V5G drops of 0.15-0.3 mm on or beside a bead were buried
+    out of any scanner's sight yet labelled must-find (fixlist F18)."""
     spatter = [p for p in plan.particles if p.kind == "spatter"]
     if not spatter:
         return
@@ -483,6 +493,7 @@ def _land_spatter(plan: Plan, parts) -> None:
                 for p in plan.placements
                 if p.present and p.ref[0] not in ("cmc", "cover")
             ]
+            + list(plan.beads.values())
         ),
         2,
     )

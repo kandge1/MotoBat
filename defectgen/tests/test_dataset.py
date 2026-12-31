@@ -121,6 +121,23 @@ def test_a_miss_where_the_setup_does_not_look_is_not_covered():
     assert sc["outcome"] == "miss" and sc["not_looked_at"] == 1
 
 
+def test_a_target_on_an_item_the_report_could_not_measure_is_not_covered():
+    """F10k: a capture too coarse to measure a seam says so in `uncovered`; a short weld on
+    that seam was not looked at, so it is `not_covered`, not a miss. A seam it did measure
+    still scores a miss."""
+    r = Recipe("pod", "short_weld", "short_weld", "post_weld", "tolerance", 0.3, 1, "x", truth="must_find")
+    seams = [{"index": 0, "start": [-157.5, -60.0, 102.5], "end": [-145.5, -60.0, 102.5]},
+             {"index": 1, "start": [-157.5, -55.0, 102.5], "end": [-145.5, -55.0, 102.5]}]
+    on = lambda y: {"cls": "short_weld", "magnitude": 0.3, "location": [-151.5, y, 102.5],  # noqa: E731
+                    "bounds": [[-157.5, y - 1, 102], [-145.5, y + 1, 103]], "stage": "post_weld"}
+    rep = {"stage": "post_weld", "result": "INCOMPLETE", "uncovered": {"seam": [0]}, "findings": []}
+    assert score(rep, {"defects": [on(-60.0)], "seams": seams}, r)["outcome"] == "not_covered"
+    assert score(rep, {"defects": [on(-55.0)], "seams": seams}, r)["outcome"] == "miss"
+    assert score(rep, {"defects": [on(-60.0), on(-55.0)], "seams": seams}, r)["outcome"] == "miss"
+    rep["uncovered"] = {}
+    assert score(rep, {"defects": [on(-60.0)], "seams": seams}, r)["outcome"] == "miss"
+
+
 def test_setup_coverage_reads_the_patches_task_1_5_saved(tmp_path):
     """Two handling-damage patches: a top face both setups cover and a side
     face only the arm covers. A dent's box is looked up against them."""
@@ -152,3 +169,83 @@ def test_a_second_setup_run_later_does_not_hide_the_first(tmp_path):
     idx = read_index(f)
     assert list(idx) == [("a", "y"), ("a", "x")]
     assert idx[("a", "x")]["setups"] == {"fixed": {"outcome": "hit"}, "arm": {"outcome": "hit"}}
+
+
+# -- fixlist F11: the fixed+arm setup and the plan folder ------------------------------------
+
+def _plan_folder(tmp_path, name, views):
+    d = tmp_path / name
+    d.mkdir()
+    (d / "pre_busbar.plan.json").write_text(json.dumps({"views": views}))
+    return d
+
+
+def test_fixed_plus_arm_flies_the_fixed_pass_then_the_plan_as_each_setup_alone(tmp_path, monkeypatch):
+    """fixed+arm is exactly the fixed setup's capture followed by the arm setup's
+    captures from the given plan folder: same sensors, poses, seeds and speeds."""
+    import defectgen.dataset as ds
+
+    calls = []
+    monkeypatch.setattr(ds.Scene, "from_groups", staticmethod(lambda g: "scene"))
+    monkeypatch.setattr(ds, "fixed_baseline", lambda cfg: type("V", (), {"pose": "P0", "length": 400.0}))
+    monkeypatch.setattr(ds, "line_scan", lambda scene, sensor, pose, length, seed, speed=None, rate=None:
+                        calls.append(("sweep", sensor, str(pose), seed, speed)) or "r")
+    monkeypatch.setattr(ds, "snapshot", lambda scene, pose, sensor, seed: calls.append(("snap", sensor, seed)) or "r")
+    monkeypatch.setattr(ds.Capture, "from_scan", staticmethod(lambda r, name: name))
+    eye = np.eye(4).tolist()
+    plans = _plan_folder(tmp_path, "s1", [
+        {"id": "snap_a", "sensor": "snapshot", "kind": "snapshot", "pose_mm": eye},
+        {"id": "sw_b", "sensor": "keyence", "kind": "sweep", "pose_mm": eye, "length_mm": 80.0,
+         "speed_mm_s": 200.0, "rate_hz": 2000.0}])
+    out = {}
+    for setup in ds.SETUPS:
+        calls.clear()
+        names = ds.scan_setup(setup, {}, "pre_busbar", None, 7, plans=plans)
+        out[setup] = (names, list(calls))
+    assert out["fixed"][0] == ["fixed"]
+    assert out["arm"][0] == ["snap_a", "sw_b"]
+    assert out["fixed+arm"][0] == ["fixed", "snap_a", "sw_b"]
+    assert out["fixed+arm"][1] == out["fixed"][1] + out["arm"][1]
+    assert out["arm"][1][1][4] == 200.0                                      # a fast sweep keeps its speed
+    with pytest.raises(ValueError):
+        ds.scan_setup("arm+fixed", {}, "pre_busbar", None, 7, plans=plans)
+
+
+def test_a_1_5_patch_map_gives_the_fused_setup_what_either_pass_covers(tmp_path):
+    np.savez(tmp_path / "pre_busbar.patches.npz",
+             centroid=np.array([[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]),
+             classes=np.array(["handling_damage"]),
+             required=np.array([[True, True]]),
+             fixed=np.array([[True, False]]), arm=np.array([[False, True]]))
+    cov = SetupCoverage(tmp_path)
+    near_second = [[9, -1, -1], [11, 1, 1]]
+    assert cov.seen("pre_busbar", "fixed", "handling_damage", near_second) is False
+    assert cov.seen("pre_busbar", "fixed+arm", "handling_damage", near_second) is True
+
+
+def test_a_resume_refuses_cases_scanned_from_another_plan(tmp_path):
+    """v3 cases (1.5's plan, no stamp) and v4 cases (2.9's plan) must never share an index."""
+    import defectgen.dataset as ds
+
+    v3 = _plan_folder(tmp_path, "coverage", [{"id": "a"}])
+    v4 = _plan_folder(tmp_path, "plan29", [{"id": "b"}])
+    r = Recipe("pod", "fod", "fod", "pre_busbar", "presence", 0.4, 1, "L4_0.4_s0", {})
+
+    def runner(setups, plans):
+        run = object.__new__(ds.Runner)
+        run.root, run.setups, run.plans = tmp_path / "out", setups, plans
+        return run
+
+    d = runner(["fixed+arm"], v4).case_dir(r)
+    d.mkdir(parents=True)
+    assert not runner(["fixed+arm"], v4).done(r)                            # nothing yet
+    (d / "fixed+arm.score.json").write_text(json.dumps({"plan": ds.plan_stamp("fixed+arm", "pre_busbar", v4)}))
+    assert runner(["fixed+arm"], v4).done(r)                                 # same plan: skip it
+    with pytest.raises(RuntimeError):
+        runner(["fixed+arm"], v3).done(r)                                    # another plan: refuse
+    (v4 / "pre_busbar.plan.json").write_text(json.dumps({"views": [{"id": "c"}]}))
+    with pytest.raises(RuntimeError):
+        runner(["fixed+arm"], v4).done(r)                                    # plan file changed: refuse
+    (d / "fixed.score.json").write_text("{}")
+    assert runner(["fixed"], v3).done(r)                                     # the fixed pass flies no plan
+    assert ds.plan_stamp("fixed", "pre_busbar", v4) is None

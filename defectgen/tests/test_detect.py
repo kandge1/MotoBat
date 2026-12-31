@@ -76,7 +76,8 @@ o3d = pytest.importorskip("open3d")
 
 from defectgen import defects as D  # noqa: E402
 from defectgen.config import load  # noqa: E402
-from defectgen.detect import Capture, Reference, detect  # noqa: E402
+from defectgen.detect import Capture, Reference, detect, load_detect_params  # noqa: E402
+from defectgen.weld import wander_kept  # noqa: E402
 from defectgen.evaluate import evaluate  # noqa: E402
 from defectgen.module import collect_labels, injected_plan, realise_groups  # noqa: E402
 from defectgen.parts import load_all  # noqa: E402
@@ -365,6 +366,62 @@ def test_summed_evidence_stays_off_edges():
     assert len(open_) == 1 and stats["regions_grown"] == 1
 
 
+def _on_a_step(change, sd=0.002, misreg=0.05, seed=3):
+    """Raised regions on a scan of a 1.5 mm step at x = 7.5, `change(x, y, z)` giving the scanned heights."""
+    from defectgen.detect import Capture, load_detect_params, residuals
+
+    gold, grid = _surface(lambda x: np.where(x >= 7.5, 1.5, 0.0), rows=150, cols=150)
+    pts = gold.points.copy()
+    pts[:, 2] = change(*pts.T) + np.random.default_rng(seed).normal(0.0, sd, len(pts))
+    cap = Capture("toy", pts, gold.index, grid, np.eye(4)[None], {})
+    return [g for g in residuals(cap, gold, load_detect_params(), misreg=misreg)[0] if g.kind == "raised"]
+
+
+@pytest.mark.parametrize("past", [-0.15, 0.0, 0.1])
+def test_a_drop_hanging_over_an_edge_is_found(past):
+    """Fixlist F21: beyond a busbar's edge a drop's points were compared with the
+    surface 1.5 mm down, read 1.8 mm tall, and were thrown out as an edge."""
+    def drop(x, y, z):
+        d2 = 0.3 ** 2 - (x - 7.45 + past) ** 2 - (y - 7.0) ** 2
+        return np.where(d2 > 0, 1.5 + np.sqrt(np.maximum(d2, 0.0)), z)
+
+    found = _on_a_step(drop)
+    assert len(found) == 1 and found[0].proud
+    assert found[0].peak == pytest.approx(0.3, abs=0.03)
+    assert found[0].location[:2] == pytest.approx((7.45 - past, 7.0), abs=0.1)
+
+
+def test_an_edge_moved_or_grazed_is_not_a_drop():
+    """An edge out of place puts points on one face or the other, a grazing ray
+    between them: never above the higher one."""
+    moved = lambda x, y, z: np.where(x >= 7.5 - 0.1, 1.5, 0.0)
+    bent = lambda x, y, z: np.where((x >= 7.5 - 0.2) & (np.abs(y - 7.0) < 0.5), 1.5, z)
+    rng = np.random.default_rng(4)
+    grazed = lambda x, y, z: np.where((x > 7.25) & (x < 7.5) & (np.abs(y - 7.0) < 0.4), rng.uniform(0.2, 1.5, len(x)), z)
+    for change in (moved, bent, grazed):
+        assert not any(g.proud for g in _on_a_step(change))
+
+
+@pytest.mark.parametrize("run", [7, 60])
+def test_a_line_of_snapshot_rays_that_changed_face_is_not_a_drop(run):
+    """The first form of F21 looked one ray spacing round each point. In a close-up
+    snapshot (rays 0.29 mm apart) the cap top's nearest golden ray was just beyond
+    that, so seven rays along a cap's edge that landed on its top read as debris
+    6 mm tall (handling_damage L2_0.1_s1, 30 Dec 2026)."""
+    from dataclasses import replace
+
+    from defectgen.detect import Capture, load_detect_params, residuals
+
+    gold, grid = _surface(lambda x: np.where(x >= 8.85, 6.0, 0.0), rows=60, cols=60, sp=0.29)
+    gold = replace(gold, spacing=0.285)                     # the capture's typical spacing; here rays are 0.29 apart
+    pts = gold.points.copy()
+    x, y = pts[:, 0], pts[:, 1]
+    pts[(np.abs(x - 30 * 0.29) < 0.01) & (np.abs(y - 8.7) < 0.29 * run / 2), 2] = 6.0
+    pts[:, 2] += np.random.default_rng(2).normal(0.0, 0.005, len(pts))
+    cap = Capture("toy", pts, gold.index, grid, np.eye(4)[None], {})
+    assert not any(g.proud for g in residuals(cap, gold, load_detect_params(), misreg=0.05)[0])
+
+
 def test_noise_follows_the_returned_signal_and_a_defect_does_not_move_it():
     """Shot noise: dim rays are noisier. The fit must track it (a material-wide
     sigma made 5 sigma ~2 sigma on dim patches) and stay put when a defect's
@@ -512,7 +569,8 @@ def test_a_bead_stopped_short_within_tolerance_explains_its_bare_ends():
     mids = np.arange(-6.875, 7.0, 0.25)              # bins over a 10 mm stitch plus 2 mm each side
 
     def prof(half):
-        return {"mids": mids, "has": np.abs(mids) <= half, "u": [1.0, 0.0], "centre_xy": [10.0, 5.0]}
+        return {"mids": mids, "has": np.abs(mids) <= half, "u": [1.0, 0.0], "centre_xy": [10.0, 5.0],
+                "length": 2 * half, "nominal_length": 10.0}
 
     gold = prof(5.0)
     seams = {0: SimpleNamespace(scan=prof(4.6), gold=gold)}           # 8 % short: in spec
@@ -528,3 +586,223 @@ def test_a_bead_stopped_short_within_tolerance_explains_its_bare_ends():
     assert short_bead_stretches({0: SimpleNamespace(scan=prof(4.0), gold=gold)}, q, 1.25) == []
     # A full-length bead leaves nothing bare.
     assert short_bead_stretches({0: SimpleNamespace(scan=prof(5.0), gold=gold)}, q, 1.25) == []
+
+
+# -- v4's findings (30 Dec 2026) --------------------------------------------------
+
+def _wall(n=4000, seed=0):
+    """A side plate seen square-on by a 72 mm line: points on y = -75.5, normal -Y."""
+    rng = np.random.default_rng(seed)
+    pts = np.column_stack([rng.uniform(-177.5, 177.5, n), np.full(n, -75.5), rng.uniform(16.5, 88.5, n)])
+    return pts, np.tile([0.0, -1.0, 0.0], (n, 1))
+
+
+def test_a_wall_seen_square_on_cannot_turn_the_module():
+    # v4 short_weld L6_0.3_s2: ICP turned a side-on sweep 9.3 deg about the plate's normal.
+    from defectgen.detect import observable
+    from defectgen.plan import rotation_z
+    import trimesh
+
+    pts, nrm = _wall()
+    spin = trimesh.transformations.rotation_matrix(np.radians(9.3), (0, 1, 0))
+    spin[:3, 3] = (0.4, 0.0, -0.5)
+    out, free = observable(spin, pts, nrm, 177.5, 0.001)
+    assert free == 3
+    assert np.allclose(out, np.eye(4), atol=1e-9)
+    # What the wall does hold -- its distance, and the module's roll and yaw -- is kept.
+    held = trimesh.transformations.rotation_matrix(np.radians(0.02), (1, 0, 0)) @ rotation_z(0.03)
+    held[1, 3] = 0.07
+    out, _ = observable(held, pts, nrm, 177.5, 0.001)
+    moved = lambda t: (pts @ t[:3, :3].T + t[:3, 3])[:, 1]          # noqa: E731
+    assert np.abs(moved(out) - moved(held)).max() < 1e-4
+
+
+def test_a_view_of_walls_and_tops_keeps_the_whole_correction():
+    from defectgen.detect import observable
+    import trimesh
+
+    side, n_side = _wall()
+    rng = np.random.default_rng(1)
+    top = np.column_stack([rng.uniform(-177, 177, 4000), rng.uniform(-75, 75, 4000), np.full(4000, 105.0)])
+    end = np.column_stack([np.full(400, 177.5), rng.uniform(-75, 75, 400), rng.uniform(4, 105, 400)])
+    pts = np.vstack([side, top, end])
+    nrm = np.vstack([n_side, np.tile([0.0, 0, 1], (4000, 1)), np.tile([1.0, 0, 0], (400, 1))])
+    t = trimesh.transformations.euler_matrix(2e-4, 3e-4, 4e-4)
+    t[:3, 3] = (0.05, -0.07, 0.03)
+    out, free = observable(t, pts, nrm, 177.5, 0.001)
+    assert free == 0 and np.array_equal(out, t)
+
+
+def test_two_neighbouring_cells_do_not_explain_the_gap_between_them():
+    # v4 missing_pad L0_1_s4: every cell read 0.05 mm off, so each edge had a 0.37 mm band, and the
+    # two together covered over half of the 1.5 mm gap a missing pad left.
+    from defectgen.detect import _near_one_part, _near_outline
+    from defectgen.fit import Rect
+
+    x = np.linspace(-0.70, 0.70, 141)
+    gap = np.column_stack([x, np.zeros_like(x)])
+    cells = [[(Rect(s * 14.0, 0.0, 0.0, 26.5, 148.0), 0.37), (Rect(s * 14.0 - 0.05, 0.0, 0.0, 26.5, 148.0), 0.37)]
+             for s in (-1, 1)]
+    none = np.zeros(len(x), bool)
+    assert _near_outline(gap, cells[0] + cells[1]).mean() > 0.5         # pooled: the pad was dropped
+    assert _near_one_part(gap, none, cells).mean() < 0.4                # one cell at a time: it is found
+    # A sliver along one moved cell's edge is still that cell's (fixlist F10h).
+    sliver = np.column_stack([np.full(50, 0.75 - 0.1), np.linspace(-20, 20, 50)])
+    assert _near_one_part(sliver, np.zeros(50, bool), cells).all()
+    assert not _near_one_part(sliver, np.zeros(50, bool), []).any()
+
+
+def test_the_turned_fixed_station_places_an_edge_inside_the_profile_pitch():
+    # Square on, a busbar's edges fall between the same two profiles and X reads in 0.05 mm steps.
+    import trimesh
+    from defectgen.coverage import FIXED_YAW_DEG, fixed_baseline
+    from defectgen.plan import rotation_z
+
+    v = fixed_baseline(load())
+    square = rotation_z(-FIXED_YAW_DEG) @ v.pose
+    assert np.allclose(square[:3, 1], [1, 0, 0])
+
+    def worst(pose):
+        err = []
+        for dx in (0.0, 0.013, 0.031, 0.049, 0.077):
+            bar = trimesh.creation.box((64.5, 12.0, 1.5)).apply_translation((dx, 0.0, 101.75))
+            start = pose.copy()
+            start[:3, 3] += pose[:3, 1] * (v.length / 2 - 40)
+            r = line_scan(Scene.from_groups({"busbars": bar}), "line_scan", start, 80.0, seed=1)
+            err.append(min_area_rect(r.points[r.points[:, 2] > 102.3][:, :2]).cx - dx)
+        return np.ptp(err)
+    assert worst(square) > 0.03
+    assert worst(v.pose) < 0.01
+
+
+# -- weld readings against known sizes (fixlist F17) ------------------------------
+
+SEAM_STEP = {"fixed": (0.1, 0.07, 1.0, 0.010), "arm": (0.1, 0.0225, 0.0, 0.001)}   # along, across, yaw, noise
+
+
+def _stitch_reading(pattern, seed, drop=None, **change):
+    """One stitch of exactly known shape, sampled where that scanner's points fall
+    (random phase, its noise), through measure_seam. `drop`: (along, across,
+    radius) of a spatter drop half-sunk in whatever surface is there."""
+    from types import SimpleNamespace
+
+    from defectgen import weld
+    from defectgen.config import load
+    from defectgen.detect import Cloud, measure_seam
+    from defectgen.fit import Rect
+    from defectgen.plan import SeamPlan
+
+    c, p = load(), load_detect_params()
+    seam = SeamPlan(0, 0, np.zeros(3), **{"length": c.weld_stitch_l, "width": c.weld_stitch_w,
+                                          "height": c.weld_bead_h, **change})
+    beam = weld.trace(seam, c.weld_trace_step)
+    along, across, yaw, noise = SEAM_STEP[pattern]
+    rng = np.random.default_rng(seed)
+    x = np.arange(-8.5, 8.5, along) + rng.uniform(0, along)
+    y = np.arange(-2.4, 2.4, across) + rng.uniform(0, across)
+    xy = np.stack(np.meshgrid(x, y, indexing="ij"), -1).reshape(-1, 2)
+    a = np.radians(yaw)
+    xy = xy @ np.array([[np.cos(a), np.sin(a)], [-np.sin(a), np.cos(a)]])
+    z = np.zeros(len(xy))
+    near = (np.abs(xy[:, 0]) < 6.6) & (np.abs(xy[:, 1]) < 1.6)
+    z[near] = weld._surface(c, seam, np.zeros(len(beam)), beam, weld.spot_sigma(c, seam.width), xy[near])[0]
+    stands = 0.0
+    if drop:
+        bare = z
+        d2 = drop[2] ** 2 - (xy[:, 0] - drop[0]) ** 2 - (xy[:, 1] - drop[1]) ** 2
+        foot = z[np.argmax(d2)]
+        z = np.where(d2 > 0, np.maximum(z, foot + np.sqrt(np.maximum(d2, 0.0))), z)
+        stands = float((z - bare).max())        # above the bead: more than its radius on a slope
+    flat = SimpleNamespace(z=lambda x, y: 0.0, residual=lambda pts: pts[:, 2])
+    nominal = SimpleNamespace(start=(-6.0, 0.0, 0.0), end=(6.0, 0.0, 0.0), width=c.weld_stitch_w)
+    read = measure_seam(Cloud(np.column_stack([xy, z + rng.normal(0, noise, len(z))])), nominal, flat,
+                        Rect(0.0, 0.0, 0.0, 40.0, 12.0), np.eye(2), np.zeros(2), c, p)
+    return {**read, "drop_stands": stands}
+
+
+@pytest.mark.parametrize("pattern", ["fixed", "arm"])
+@pytest.mark.parametrize("reading,sizes,change,tol", [
+    ("crown_change", (-0.11, 0.11, 0.2), lambda c, v: {"height": c.weld_bead_h + v}, 0.004),
+    ("width_change", (-0.22, 0.22), lambda c, v: {"width": c.weld_stitch_w * (1 + v)}, 0.02),
+    ("sagitta", (-0.11, 0.08, 0.11), lambda c, v: {"arc_sagitta": v}, 0.010),
+    ("short", (0.08, 0.11), lambda c, v: {"length": c.weld_stitch_l * (1 - v)}, 0.010),
+    ("drift", (0.08, 0.11), lambda c, v: {"drift_amp": v / wander_kept(c, c.weld_stitch_w, 6.0)}, 0.010),
+])
+def test_a_weld_reads_its_own_size(pattern, reading, sizes, change, tol):
+    """V5G read a 0.11 mm crown change as 0.094, an 11 % short weld as 8.5 or 10.6 %
+    and nothing between, and a bow anywhere within 0.03 mm: every one of those
+    sizes is within reach of these points."""
+    from defectgen.config import load
+    from defectgen.detect import bead_change
+
+    q = load_detect_params()["seam"]
+    gold = _stitch_reading(pattern, 0)
+    clean = bead_change(_stitch_reading(pattern, 1), gold, q)
+    assert abs(clean[reading]) < tol
+    for i, size in enumerate(sizes):
+        got = bead_change(_stitch_reading(pattern, 2 + i, **change(load(), size)), gold, q)
+        assert got[reading] == pytest.approx(size, abs=tol)
+
+
+def test_a_seam_is_read_by_the_view_that_samples_across_it():
+    """An end sweep's laser line runs along the weld and samples across it every
+    0.1 mm; the long sweep over the same stitch, every 0.02 mm. A view that sees
+    only part of the stitch does not win by being finer."""
+    from types import SimpleNamespace as N
+
+    from defectgen.detect import Detector
+
+    det = object.__new__(Detector)
+    det.p = load_detect_params()
+    view = lambda name, step, seen, support: (  # noqa: E731
+        N(name=name), N(gold=N(spacing=0.1), seams={3: N(gold={"coverage": seen, "across_step": step}, support=support)}),
+        None, None)
+    per = [view("end", 0.1, 1.0, 9000), view("long", 0.0225, 0.98, 8000), view("cut", 0.0225, 0.4, 9500)]
+    assert det._best_for_seam(per, 3, 0.25)[0].name == "long"
+    assert det._best_for_seam(per, 4, 0.25) is None
+
+
+# -- V5G's two rules (fixlist F19, F20) -------------------------------------------
+
+@pytest.mark.parametrize("pattern,radius", [("arm", 0.15), ("arm", 0.3), ("fixed", 0.3)])
+@pytest.mark.parametrize("across", [0.0, 0.5, -0.8])
+def test_a_drop_on_or_beside_a_bead_is_found(pattern, radius, across):
+    """V5G saw 0.3 mm drops beside beads at their full height and dropped them all,
+    because anything there was put down to the bead's shape."""
+    read = _stitch_reading(pattern, 5, drop=(1.7, across, radius))
+    lumps = read["lumps"]
+    assert len(lumps) == 1
+    lo, hi = np.array(lumps[0]["lo"]), np.array(lumps[0]["hi"])
+    assert ((lo + hi) / 2)[:2] == pytest.approx((1.7, across), abs=0.15)
+    assert lumps[0]["height"] == pytest.approx(read["drop_stands"], abs=0.05)
+
+
+@pytest.mark.parametrize("pattern", ["fixed", "arm"])
+@pytest.mark.parametrize("change", [
+    {}, {"arc_sagitta": 0.09}, {"drift_amp": 0.105}, {"width": 1.47}, {"width": 1.03}, {"height": 0.39},
+    {"height": 0.21}, {"length": 10.9}])
+def test_a_bead_shaped_differently_within_tolerance_is_not_a_drop(pattern, change):
+    assert _stitch_reading(pattern, 6, **change)["lumps"] == []
+
+
+def test_a_sweep_is_trusted_as_far_as_the_scan_that_placed_it():
+    from defectgen.detect import misregistration
+
+    placed = {"registered_axes": ["x", "y", "yaw"], "datum_spacing_mm": 0.1}
+    tol = {"fixture_tol": 0.10, "placed_tol": 0.05}
+    assert misregistration(placed, 0.2, **tol) == pytest.approx(0.05)          # side sweep, placed by the fixed pass
+    assert misregistration({**placed, "datum_spacing_mm": 0.2}, 0.1, **tol) == pytest.approx(0.10)
+    assert misregistration({"registered_axes": ["x"]}, 0.05, **tol) == 0.10    # Y and yaw still the fixture's
+
+
+def test_a_finer_reference_scan_is_not_trusted_past_what_placement_reaches():
+    """The arm alone places the module from its own 0.05 mm sweeps and leaves it up
+    to 0.041 mm off. Allowed half a sample, 0.025, the end plates of a good module
+    gave 2,655 false alarms (fixlist F22)."""
+    from defectgen.detect import load_detect_params, misregistration
+
+    q = load_detect_params()["residual"]
+    arm = {"registered_axes": ["x", "y", "yaw"], "datum_spacing_mm": 0.05}
+    allowed = misregistration(arm, 0.05, q["fixture_tol"], q["placed_tol"])
+    assert allowed > 0.041                    # the worst placement error seen
+    assert allowed < 0.1                      # and a 0.1 mm dent still shows (F19)

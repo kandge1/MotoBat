@@ -437,7 +437,7 @@ def main() -> None:
 
     ap = argparse.ArgumentParser(prog="python -m defectgen.validate")
     ap.add_argument("what", choices=["pr", "grr"])
-    ap.add_argument("--setup", default="fixed", choices=["fixed", "arm"])
+    ap.add_argument("--setup", default="fixed", choices=["fixed", "arm", "fixed+arm"])
     ap.add_argument("--root", default="data/dataset")
     args = ap.parse_args()
     root = Path(args.root)

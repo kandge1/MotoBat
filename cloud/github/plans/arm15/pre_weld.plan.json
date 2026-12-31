@@ -1,0 +1,578 @@
+{
+  "stage": "pre_weld",
+  "frame": "module (pallet datum), mm",
+  "params_hash": "779e2255dc4c679bff09da317967fd4541b93358a590ca177a20092ddafd8e08",
+  "note": "sensor poses: +z is the viewing direction; a sweep travels along its own +y",
+  "views": [
+    {
+      "step": 1,
+      "id": "snap_e90_a0",
+      "sensor": "snapshot",
+      "kind": "snapshot",
+      "pose_mm": [
+        [
+          0.0,
+          -1.0,
+          -0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -0.0,
+          0.0,
+          0.0
+        ],
+        [
+          -0.0,
+          0.0,
+          -1.0,
+          701.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 0.0,
+      "seconds": 1.6,
+      "gain": 0.44601272107803036,
+      "coverage_after": {
+        "busbar_pose": 0.0,
+        "busbar_gap": 0.7902056502460881,
+        "carrier_seating": 0.9985830869213687,
+        "fod": 0.44127486822269496,
+        "handling_damage": 0.0
+      }
+    },
+    {
+      "step": 2,
+      "id": "snap_near_+1-1",
+      "sensor": "snapshot",
+      "kind": "snapshot",
+      "pose_mm": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          88.75
+        ],
+        [
+          -1.0,
+          -0.0,
+          0.0,
+          -37.75
+        ],
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          451.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 0.0,
+      "seconds": 1.6,
+      "gain": 0.10947939767442605,
+      "coverage_after": {
+        "busbar_pose": 0.0,
+        "busbar_gap": 0.948743992021267,
+        "carrier_seating": 0.9989083640471857,
+        "fod": 0.778250097114539,
+        "handling_damage": 0.051558140579290056
+      }
+    },
+    {
+      "step": 3,
+      "id": "snap_near_-1-1",
+      "sensor": "snapshot",
+      "kind": "snapshot",
+      "pose_mm": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -88.75
+        ],
+        [
+          -1.0,
+          -0.0,
+          0.0,
+          -37.75
+        ],
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          451.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 0.0,
+      "seconds": 1.6,
+      "gain": 0.04960853287144323,
+      "coverage_after": {
+        "busbar_pose": 0.0,
+        "busbar_gap": 0.9558896712647469,
+        "carrier_seating": 0.9992559724767416,
+        "fod": 0.9750931754472575,
+        "handling_damage": 0.09526443893075212
+      }
+    },
+    {
+      "step": 4,
+      "id": "sweep_side_y-1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          -320.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.04626372959157159,
+      "coverage_after": {
+        "busbar_pose": 0.0,
+        "busbar_gap": 0.9558896712647469,
+        "carrier_seating": 0.9992559724767416,
+        "fod": 0.9750931754472575,
+        "handling_damage": 0.32658308688861004
+      }
+    },
+    {
+      "step": 5,
+      "id": "sweep_side_y+1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          320.5
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.04626372959157159,
+      "coverage_after": {
+        "busbar_pose": 0.0,
+        "busbar_gap": 0.9558896712647469,
+        "carrier_seating": 0.9992559724767416,
+        "fod": 0.9750931754472575,
+        "handling_damage": 0.557901734846468
+      }
+    },
+    {
+      "step": 6,
+      "id": "sweep_x_y+57.5_r+0",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          57.5
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          346.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "seconds": 9.0,
+      "gain": 0.10914284013872595,
+      "coverage_after": {
+        "busbar_pose": 0.48257135606915047,
+        "busbar_gap": 0.999322967502708,
+        "carrier_seating": 0.9996095270252874,
+        "fod": 0.9944031087191036,
+        "handling_damage": 0.5579477954125942
+      }
+    },
+    {
+      "step": 7,
+      "id": "sweep_x_y-57.5_r+0",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          -57.5
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          346.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "seconds": 9.0,
+      "gain": 0.1045686896573014,
+      "coverage_after": {
+        "busbar_pose": 1.0,
+        "busbar_gap": 0.9996415116791625,
+        "carrier_seating": 0.9996247857564238,
+        "fod": 0.9994781066481634,
+        "handling_damage": 0.5579537989316012
+      }
+    },
+    {
+      "step": 8,
+      "id": "sweep_end_x-1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          0.0,
+          1.0,
+          -422.5
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.01967678898602681,
+      "coverage_after": {
+        "busbar_pose": 1.0,
+        "busbar_gap": 0.9996415116791625,
+        "carrier_seating": 0.9996247857564238,
+        "fod": 0.9994781066481634,
+        "handling_damage": 0.6563377438617355
+      }
+    },
+    {
+      "step": 9,
+      "id": "sweep_end_x+1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          0.0,
+          -1.0,
+          422.5
+        ],
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.019675406475575245,
+      "coverage_after": {
+        "busbar_pose": 1.0,
+        "busbar_gap": 0.9996415116791625,
+        "carrier_seating": 0.9996247857564238,
+        "fod": 0.9994781066481634,
+        "handling_damage": 0.7547147762396117
+      }
+    },
+    {
+      "step": 10,
+      "id": "sweep_x_y+75.5_r-60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.5,
+          0.0,
+          -0.866025,
+          287.676224
+        ],
+        [
+          -0.866025,
+          0.0,
+          -0.5,
+          227.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.009261425932096418,
+      "coverage_after": {
+        "busbar_pose": 1.0,
+        "busbar_gap": 0.9996415116791625,
+        "carrier_seating": 0.9996247857564238,
+        "fod": 0.9994781066481634,
+        "handling_damage": 0.8010219059000936
+      }
+    },
+    {
+      "step": 11,
+      "id": "sweep_x_y-75.5_r+60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.5,
+          0.0,
+          0.866025,
+          -287.676224
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          227.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.00926005538243449,
+      "coverage_after": {
+        "busbar_pose": 1.0,
+        "busbar_gap": 0.9996415116791625,
+        "carrier_seating": 0.9996247857564238,
+        "fod": 0.9994781066481634,
+        "handling_damage": 0.847322182812266
+      }
+    },
+    {
+      "step": 12,
+      "id": "sweep_y_x-172.375_r-60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.5,
+          0.0,
+          0.866025,
+          -384.551224
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          -0.866025,
+          0.0,
+          -0.5,
+          227.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.0039430679574330545,
+      "coverage_after": {
+        "busbar_pose": 1.0,
+        "busbar_gap": 0.9996415116791625,
+        "carrier_seating": 0.9996247857564238,
+        "fod": 0.9994781066481634,
+        "handling_damage": 0.8670375225994313
+      }
+    },
+    {
+      "step": 13,
+      "id": "sweep_y_x+172.375_r+60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.5,
+          0.0,
+          -0.866025,
+          384.551224
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          227.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.0039430679574330545,
+      "coverage_after": {
+        "busbar_pose": 1.0,
+        "busbar_gap": 0.9996415116791625,
+        "carrier_seating": 0.9996247857564238,
+        "fod": 0.9994781066481634,
+        "handling_damage": 0.8867528623865967
+      }
+    }
+  ]
+}

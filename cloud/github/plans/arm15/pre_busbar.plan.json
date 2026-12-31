@@ -1,0 +1,680 @@
+{
+  "stage": "pre_busbar",
+  "frame": "module (pallet datum), mm",
+  "params_hash": "779e2255dc4c679bff09da317967fd4541b93358a590ca177a20092ddafd8e08",
+  "note": "sensor poses: +z is the viewing direction; a sweep travels along its own +y",
+  "views": [
+    {
+      "step": 1,
+      "id": "snap_near_+1-1_tilt",
+      "sensor": "snapshot",
+      "kind": "snapshot",
+      "pose_mm": [
+        [
+          0.707107,
+          0.612372,
+          -0.353553,
+          212.493687
+        ],
+        [
+          0.707107,
+          -0.612372,
+          0.353553,
+          -161.493687
+        ],
+        [
+          -0.0,
+          -0.5,
+          -0.866025,
+          404.108891
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 0.0,
+      "seconds": 1.6,
+      "gain": 0.5101405453666922,
+      "coverage_after": {
+        "cell_placement": 0.0,
+        "terminal_height": 0.8392094654486731,
+        "cell_presence": 0.7428690446303363,
+        "fod": 0.663137884261474,
+        "missing_pad": 0.8127996271306818,
+        "handling_damage": 0.0028272507289875495
+      }
+    },
+    {
+      "step": 2,
+      "id": "snap_e90_a0",
+      "sensor": "snapshot",
+      "kind": "snapshot",
+      "pose_mm": [
+        [
+          0.0,
+          -1.0,
+          -0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -0.0,
+          0.0,
+          0.0
+        ],
+        [
+          -0.0,
+          0.0,
+          -1.0,
+          701.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 0.0,
+      "seconds": 1.6,
+      "gain": 0.10682769963365164,
+      "coverage_after": {
+        "cell_placement": 0.0,
+        "terminal_height": 0.9990819191466305,
+        "cell_presence": 0.9293721891547079,
+        "fod": 0.786499901632248,
+        "missing_pad": 0.9840282093394886,
+        "handling_damage": 0.0028272507289875495
+      }
+    },
+    {
+      "step": 3,
+      "id": "snap_near_-1-1",
+      "sensor": "snapshot",
+      "kind": "snapshot",
+      "pose_mm": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          -88.75
+        ],
+        [
+          -1.0,
+          -0.0,
+          0.0,
+          -37.75
+        ],
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          451.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 0.0,
+      "seconds": 1.6,
+      "gain": 0.039314853699201235,
+      "coverage_after": {
+        "cell_placement": 3.5638478679636056e-05,
+        "terminal_height": 0.9993608797773159,
+        "cell_presence": 0.9631531638011699,
+        "fod": 0.8938753986550653,
+        "missing_pad": 0.9899624911221591,
+        "handling_damage": 0.09131102036288011
+      }
+    },
+    {
+      "step": 4,
+      "id": "snap_near_+1-1",
+      "sensor": "snapshot",
+      "kind": "snapshot",
+      "pose_mm": [
+        [
+          0.0,
+          -1.0,
+          0.0,
+          88.75
+        ],
+        [
+          -1.0,
+          -0.0,
+          0.0,
+          -37.75
+        ],
+        [
+          0.0,
+          -0.0,
+          -1.0,
+          451.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 0.0,
+      "seconds": 1.6,
+      "gain": 0.019590199030864345,
+      "coverage_after": {
+        "cell_placement": 7.342554439404808e-05,
+        "terminal_height": 0.9996869674947236,
+        "cell_presence": 0.9691330138584782,
+        "fod": 0.9312820334966179,
+        "missing_pad": 0.9923206676136364,
+        "handling_damage": 0.16274367837460593
+      }
+    },
+    {
+      "step": 5,
+      "id": "sweep_x_y+57.5_r+0",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          57.5
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          346.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "seconds": 9.0,
+      "gain": 0.10161356510905505,
+      "coverage_after": {
+        "cell_placement": 0.49895568983528193,
+        "terminal_height": 0.9998391593238154,
+        "cell_presence": 0.9865227936893733,
+        "fod": 0.9825481593833717,
+        "missing_pad": 0.9965959028764204,
+        "handling_damage": 0.2004594719285231
+      }
+    },
+    {
+      "step": 6,
+      "id": "sweep_x_y-57.5_r+0",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          -57.5
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          346.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "seconds": 9.0,
+      "gain": 0.08981321679782739,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998706346138971,
+        "cell_presence": 0.9977965762895222,
+        "fod": 0.9928646720940739,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.2171386083398697
+      }
+    },
+    {
+      "step": 7,
+      "id": "sweep_side_y-1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          -320.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.03168685135870861,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998706346138971,
+        "cell_presence": 0.9977965762895222,
+        "fod": 0.9928646720940739,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.40725971649212134
+      }
+    },
+    {
+      "step": 8,
+      "id": "sweep_side_y+1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          320.5
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.03168685135870861,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998706346138971,
+        "cell_presence": 0.9977965762895222,
+        "fod": 0.9928646720940739,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.5973808246443731
+      }
+    },
+    {
+      "step": 9,
+      "id": "sweep_end_x-1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          0.0,
+          1.0,
+          -422.5
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.013476982796702494,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998706346138971,
+        "cell_presence": 0.9977965762895222,
+        "fod": 0.9928646720940739,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.678242721424588
+      }
+    },
+    {
+      "step": 10,
+      "id": "sweep_end_x+1_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          0.0,
+          -1.0,
+          422.5
+        ],
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          52.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.013476035890701456,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998706346138971,
+        "cell_presence": 0.9977965762895222,
+        "fod": 0.9928646720940739,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.7590989367687967
+      }
+    },
+    {
+      "step": 11,
+      "id": "sweep_x_y+19_r+0_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          1.0,
+          0.0,
+          0.0,
+          19.0
+        ],
+        [
+          0.0,
+          0.0,
+          -1.0,
+          346.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.0089192786493114,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998861720130637,
+        "cell_presence": 0.9985861475089928,
+        "fod": 0.9971951204200062,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.8074790517200959
+      }
+    },
+    {
+      "step": 12,
+      "id": "sweep_x_y-75.5_r+60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.5,
+          0.0,
+          0.866025,
+          -287.676224
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          227.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.006337370271741724,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998861720130637,
+        "cell_presence": 0.9985861475089928,
+        "fod": 0.9971951204200062,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.8455032733505462
+      }
+    },
+    {
+      "step": 13,
+      "id": "sweep_x_y+57.5_r-60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          -187.5
+        ],
+        [
+          0.5,
+          0.0,
+          -0.866025,
+          269.676224
+        ],
+        [
+          -0.866025,
+          0.0,
+          -0.5,
+          223.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 375.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 3.375,
+      "gain": 0.006337370271741724,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998861720130637,
+        "cell_presence": 0.9985861475089928,
+        "fod": 0.9971951204200062,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.8835274949809967
+      }
+    },
+    {
+      "step": 14,
+      "id": "sweep_y_x-172.375_r-60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.5,
+          0.0,
+          0.866025,
+          -384.551224
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          -0.866025,
+          0.0,
+          -0.5,
+          227.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.0026956138338957753,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998861720130637,
+        "cell_presence": 0.9985861475089928,
+        "fod": 0.9971951204200062,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.8997011779843712
+      }
+    },
+    {
+      "step": 15,
+      "id": "sweep_y_x+172.375_r+60_fast",
+      "sensor": "profilometer",
+      "kind": "sweep",
+      "pose_mm": [
+        [
+          -0.5,
+          0.0,
+          -0.866025,
+          384.551224
+        ],
+        [
+          0.0,
+          1.0,
+          0.0,
+          -85.5
+        ],
+        [
+          0.866025,
+          0.0,
+          -0.5,
+          227.5
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "length_mm": 171.0,
+      "speed_mm_s": 200.0,
+      "rate_hz": 1000.0,
+      "pitch_mm": 0.2,
+      "seconds": 2.355,
+      "gain": 0.0026956138338957753,
+      "coverage_after": {
+        "cell_placement": 0.9975976045616716,
+        "terminal_height": 0.9998861720130637,
+        "cell_presence": 0.9985861475089928,
+        "fod": 0.9971951204200062,
+        "missing_pad": 0.9985323819247159,
+        "handling_damage": 0.9158748609877458
+      }
+    }
+  ]
+}

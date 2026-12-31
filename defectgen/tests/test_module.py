@@ -275,3 +275,40 @@ def test_cmc_holes_sit_on_the_carrier_pegs():
         q = np.column_stack([gx.ravel(), gy.ravel(), np.zeros(gx.size)])
         open_ = np.isnan(board.extreme(q, False))
         np.testing.assert_allclose(q[open_, :2].mean(axis=0), c, atol=0.05)
+
+
+@needs_meshes
+def test_a_part_tipped_by_a_fod_chip_inherits_fod():
+    """fixlist F12: a 0.1 mm chip under the carrier (dataset case pod/fod/L1_0.1_s2) tips it,
+    and the busbars follow. Their welds' bad gaps trace back to the chip, not 'unattributed'."""
+    from defectgen import defects as D
+    from defectgen.module import injected_plan
+    from defectgen.parts import load_all
+
+    cfg = load()
+    chip = D.fod([143.69243354838775, 3.2919768683828607, 95.10001525878906], 0.1)
+    plan = injected_plan("pre_weld", cfg, 0, [chip], load_all(cfg))
+    assert "fod" in plan.influence.get(("carrier",), set())
+    assert all("fod" in plan.influence.get(("busbar", i), set()) for i in range(5))
+
+
+@needs_meshes
+def test_every_carrier_slot_wall_clears_its_busbar():
+    """fixlist F2: the E7 relief (1.5 mm) missed one wall of 38, which touched busbar 0, so an
+    in-spec 0.1 mm shift tipped it 4.8 degrees. A Fusion re-export must not bring it back."""
+    from defectgen.module import build_plan
+    from defectgen.parts import load_all
+    from defectgen.raycast import AxisCaster
+    from defectgen.settle import world_mesh
+
+    parts = load_all(cfg)
+    plan = build_plan(cfg, "pre_weld")
+    carrier = AxisCaster(world_mesh(plan, parts, next(iter(plan.of_kind("carrier")))), 2)
+    for bar in plan.of_kind("busbar"):
+        lo, hi = world_mesh(plan, parts, bar).bounds
+        x = np.arange(lo[0], hi[0], 0.5)
+        for y in (*(lo[1] - np.arange(0.1, 1.45, 0.2)), *(hi[1] + np.arange(0.1, 1.45, 0.2))):
+            pts = np.column_stack([x, np.full_like(x, y), np.zeros_like(x)])
+            top = carrier.extreme(pts, highest=True)
+            high = np.isfinite(top) & (top > lo[2] + 0.05)      # carrier above the busbar's underside
+            assert not high.any(), f"{bar.ref}: carrier wall within 1.5 mm at y {y:.2f}, x {x[high]}"

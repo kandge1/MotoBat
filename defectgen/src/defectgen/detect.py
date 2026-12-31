@@ -46,6 +46,7 @@ import hashlib
 import json
 import logging
 import time
+import warnings
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -315,7 +316,39 @@ def icp(src_pts: np.ndarray, dst_pts: np.ndarray, ref: "Reference", p: dict) -> 
                       (q["max_corr"], reg.TransformationEstimationPointToPlane(reg.TukeyLoss(k=q["tukey"])))):
         out = reg.registration_icp(src, dst, corr, t, est, crit)
         t = np.asarray(out.transformation).copy()
-    return t, {"fitness": float(out.fitness), "rmse_mm": float(out.inlier_rmse)}
+    t, free = observable(t, dst_pts, np.asarray(dst.normals), ref.cfg.module_l / 2, q["min_observed"])
+    return t, {"fitness": float(out.fitness), "rmse_mm": float(out.inlier_rmse), "unobserved_dof": free}
+
+
+def observable(t: np.ndarray, pts: np.ndarray, normals: np.ndarray, arm: float, floor: float) -> tuple[np.ndarray, int]:
+    """`t` with only the part of it that point-to-plane distances can see, and
+    how many of the six degrees of freedom they cannot.
+
+    A flat wall seen square-on looks the same slid along itself or turned about
+    its own normal, so nothing holds ICP there and rounding decides where it
+    ends. Usually that is no motion; in 4 of 510 post-weld side-plate sweeps it
+    was a turn of up to 9.3 degrees, the golden capture then missed the plate's
+    corners, and the real plate read as a "missing region" (v4, 30 Dec 2026).
+
+    A small motion (v, w) moves the point p along its normal n by n.v + (p x n).w,
+    so the 6x6 mean of those rows' outer products says how strongly each
+    direction is held. Directions below `floor` are taken out of `t`: they keep
+    the station's own pose. Rotations count as the movement they cause at `arm`
+    mm, so all six are in mm (degeneracy as in Zhang, Kaess & Singh, ICRA 2016)."""
+    from scipy.spatial.transform import Rotation
+
+    rows = np.hstack([normals, np.cross(pts, normals) / arm])
+    lam, vec = np.linalg.eigh(rows.T @ rows / len(rows))
+    seen = vec[:, lam >= floor]
+    free = 6 - seen.shape[1]
+    if not free:
+        return t, 0
+    x = np.concatenate([t[:3, 3], Rotation.from_matrix(t[:3, :3]).as_rotvec() * arm])
+    x = seen @ (seen.T @ x)
+    out = np.eye(4)
+    out[:3, :3] = Rotation.from_rotvec(x[3:] / arm).as_matrix()
+    out[:3, 3] = x[:3]
+    return out, free
 
 
 def _in_plane(t: np.ndarray) -> tuple[np.ndarray, float]:
@@ -568,6 +601,23 @@ def align(cap: Capture, gold: Golden | None, ref: "Reference", p: dict,
         info["kept_fixture_pose"] = True
         return np.eye(4), info
     return t, info
+
+
+def misregistration(icp: dict, spacing: float, fixture_tol: float, placed_tol: float) -> float:
+    """How far an aligned capture may still sit from the module, mm: half a sample
+    of the scan whose housing strips fixed X, Y and yaw, but at least `placed_tol`;
+    else the fixture's own tolerance (an axis kept the fixture pose).
+
+    That scan's sample, not this capture's own: a 0.2 mm side sweep placed by the
+    0.1 mm fixed pass was allowed 0.1 mm, exactly the depth of the side-plate dents
+    it then missed with 0.001 mm of noise (fixlist F19).
+
+    At least `placed_tol`, because a finer scan does not place the module better in
+    proportion: the arm's own 0.05 mm sweeps leave it up to 0.041 mm off, and held
+    to 0.025 the whole end plates of good modules read as defects (fixlist F22)."""
+    if {"x", "y", "yaw"} <= set(icp.get("registered_axes", [])):
+        return max(icp.get("datum_spacing_mm", spacing) / 2, placed_tol)
+    return max(spacing / 2, fixture_tol)
 
 
 # -- point access ----------------------------------------------------------------
@@ -865,8 +915,19 @@ def measure_seam(cloud: Cloud, seam, plane: Plane, outline: Rect, r: np.ndarray,
     The stitch frame (s along, t across) is the nominal one carried by the
     busbar's measured motion (r, t), since a weld is laid where the busbar
     is. Sampled in bins of `bin` along s; per bin: whether the surface was
-    melted (|h| > bead_min_h), the bead's centre and width across, and its
-    height. Returned as arrays plus whole-seam numbers.
+    melted (|h| > bead_min_h), the bead's cross-section, centre and width
+    across, and the height of its crown. Returned as arrays plus whole-seam
+    numbers.
+
+    Every number is an integral over the bead, not a count of samples or the
+    place of its outermost one, so none moves in steps of the sample spacing
+    (fixlist F17):
+    - centre: the centroid of the cross-section;
+    - crown: the height along the centreline, the middle `crown_strip` of the
+      bead. The median over the whole width read an arch at 84 % of its height;
+    - width: cross-section over crown, the width of the box of equal height;
+    - length: the centreline height summed along the longest melted run, over
+      the crown: the length of a bead of full height with the same area.
 
     Only points on the busbar count (inside its measured `outline`): at an end
     terminal the strip would otherwise run off the busbar's end onto the pad
@@ -903,47 +964,166 @@ def measure_seam(cloud: Cloud, seam, plane: Plane, outline: Rect, r: np.ndarray,
     crown = np.full(nb, np.nan)
     area = np.full(nb, np.nan)
     grid = np.arange(-q["across"], q["across"] + 1e-9, 0.02)
-    toe_h = []
+    ridge = np.zeros(nb)                    # height along the centreline, melted or not
+    toe_h, steps = [], []
     for b in np.unique(which[melted]):
         sel = melted & (which == b)
         if sel.sum() < 3:
             continue
         has[b] = True
-        centre[b] = float(np.median(w[sel]))
-        # The toe: a band just outside the design melt width, either side of
-        # where this bin's bead actually is. weld.py cuts undercut there.
-        off = np.abs(w - centre[b])
-        band = (which == b) & (off >= seam.width / 2 + 0.03) & (off <= seam.width / 2 + 0.3) & (h > floor)
-        toe_h.append(h[band])
-        lo, hi = np.percentile(w[sel], [2, 98])
-        width[b] = float(hi - lo)
-        crown[b] = float(np.median(h[sel]))
-        # Cross-section above the busbar, every point of the bin, on a fixed
-        # grid across (missing returns interpolated over): the flanks, where
-        # grazing returns drop out, carry little of it.
+        # Cross-section on a fixed grid across, missing returns interpolated
+        # over: the flanks, where grazing returns drop out, carry little of it.
+        # Only where it stands off the busbar: noise beyond the bead would pull
+        # the centroid toward the middle of the strip.
         allb = (which == b) & (h > floor)
         o = np.argsort(w[allb])
-        area[b] = float(np.trapz(np.interp(grid, w[allb][o], np.maximum(h[allb][o], 0.0), left=0.0, right=0.0),
-                                grid))
+        sect = np.interp(grid, w[allb][o], h[allb][o], left=0.0, right=0.0)
+        steps.append(np.percentile(np.diff(w[allb][o]), 98))
+        sect[np.abs(sect) <= q["bead_min_h"]] = 0.0
+        lump = np.abs(sect)
+        if not lump.any():
+            lump[np.argmin(np.abs(grid - np.median(w[sel])))] = 1.0
+        centre[b] = float((lump * grid).sum() / lump.sum())
+        area[b] = float(np.abs(sect).sum() * 0.02)
+        off = np.abs(w - centre[b])
+        top = allb & (off <= q["crown_strip"] / 2)
+        crown[b] = float(np.mean(h[top])) if top.any() else float(np.interp(centre[b], grid, sect))
+        ridge[b] = crown[b]
+        # The toe: a band just outside the design melt width, either side of
+        # where this bin's bead actually is. weld.py cuts undercut there.
+        band = (which == b) & (off >= seam.width / 2 + 0.03) & (off <= seam.width / 2 + 0.3) & (h > floor)
+        toe_h.append(h[band])
     mids = (edges[:-1] + edges[1:]) / 2
     nominal = np.abs(mids) <= length / 2
-    run = best = 0
-    for flag in has:
-        run = run + 1 if flag else 0
-        best = max(best, run)
+    height = float(np.nanmedian(crown[has])) if has.any() else 0.0
+    if abs(height) > 1e-6:
+        width[has] = area[has] / abs(height)
+    run = _longest_run(has)
+    if run.stop > run.start:
+        # The bead ends somewhere inside the next bin at either end, perhaps with
+        # too few points on it to count as melted.
+        for b, end in ((run.start - 1, run.start), (run.stop, run.stop - 1)):
+            top = (which == b) & (h > floor) & (np.abs(w - centre[end]) <= q["crown_strip"] / 2)
+            if 0 <= b < nb and top.any():
+                ridge[b] = float(np.mean(h[top]))
+        run = slice(max(run.start - 1, 0), min(run.stop + 1, nb))
+    solid = float(np.clip(ridge[run] / height, 0.0, None).sum() * q["bin"]) if abs(height) > 1e-6 else 0.0
+    lumps = bead_lumps(s, w, h, mids, has, centre, crown, height, steps, q)
+    for lump in lumps:
+        spot = pts[lump.pop("rows")]
+        lump["lo"], lump["hi"] = spot.min(axis=0).tolist(), spot.max(axis=0).tolist()
     span = np.abs(s) <= length / 2
     toe = np.concatenate(toe_h) if toe_h else np.zeros(0)
     return {
         "n": int(len(pts)),
         "mids": mids, "has": has, "centre": centre, "width": width, "crown": crown, "area": area,
         "coverage": float(has[nominal].mean()) if nominal.any() else 0.0,
-        "length": best * q["bin"],
+        "across_step": float(np.median(steps)) if steps else float("inf"),
+        "length": solid,
+        "lumps": lumps,
         "undercut": float(-np.percentile(toe, 2)) if len(toe) > 20 else 0.0,
         "deep": int((span & (h <= floor)).sum()),
         "nominal_length": length,
         "centre_xy": c.tolist(), "z": float(z),
         "u": u.tolist(), "v": v.tolist(),
     }
+
+
+def _running_median(v: np.ndarray, n: int) -> np.ndarray:
+    """Median over n neighbours, fewer at the ends; NaNs ignored."""
+    half = n // 2
+    padded = np.pad(np.asarray(v, float), half, constant_values=np.nan)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)      # a window of NaNs is NaN, as it should be
+        return np.nanmedian(np.lib.stride_tricks.sliding_window_view(padded, n), axis=1)
+
+
+def bead_lumps(s, w, h, mids, has, centre, crown, height, steps, q: dict) -> list[dict]:
+    """Drops on a bead or beside its toes: small raised spots, judged against the
+    bead itself rather than against the golden one (fixlist F20).
+
+    A bead in tolerance may still be 0.1 mm higher, 20 % wider or bowed 0.1 mm, so
+    whatever differs from the golden bead there is put down to its shape, and a
+    0.3 mm drop on its flank went with it. But a bead's shape runs along it and a
+    drop does not. So: follow the bead's own centreline and crown, take the median
+    cross-section over its length, and look for what stands above that in one
+    place. The noise is measured the same way, per distance from the centreline,
+    since a sloping, dim flank is several times noisier than the crown.
+
+    The last `end_margin` at each end is left out: there the shape does change
+    along the bead, and a drop on it is not reported.
+    """
+    run = _longest_run(has)
+    if run.stop - run.start < q["lump_path_bins"] or height < q["bead_min_h"]:
+        return []
+    at = mids[run]
+    path = np.interp(s, at, _running_median(centre[run], q["lump_path_bins"]))
+    rise = np.interp(s, at, _running_median(crown[run], q["lump_path_bins"])) / height
+    off = w - path
+    on = (s >= at[0] + q["end_margin"]) & (s <= at[-1] - q["end_margin"]) & (np.abs(off) <= q["lump_reach"])
+    if on.sum() < 100:
+        return []
+    s, off, z, rise = s[on], off[on], h[on], rise[on]
+    # Median cross-section and its noise, in strips one sample wide.
+    step = max(float(np.median(steps)), 0.03)
+    n = int(np.ceil(2 * q["lump_reach"] / step))
+    strip = np.clip(((off + q["lump_reach"]) / (2 * q["lump_reach"]) * n).astype(int), 0, n - 1)
+    mid, shape = np.full(n, np.nan), np.full(n, np.nan)
+    for k in np.unique(strip):
+        mine = strip == k
+        if mine.sum() >= 10:
+            mid[k], shape[k] = np.median(off[mine]), np.median(z[mine] / np.maximum(rise[mine], 0.2))
+    good = np.isfinite(shape)
+    if good.sum() < 5:
+        return []
+    over = z - rise * np.interp(off, mid[good], shape[good])
+    sigma = np.full(n, np.nan)
+    for k in np.flatnonzero(good):
+        mine = over[strip == k]
+        sigma[k] = 1.4826 * np.median(np.abs(mine - np.median(mine)))
+    sigma = np.interp(off, mid[good], sigma[good])
+    weak = np.flatnonzero(over > np.maximum(q["lump_grow"] * sigma, q["lump_min_h"]))
+    strong = over > np.maximum(q["lump_sigma"] * sigma, q["lump_min_h"])
+    if len(weak) < q["lump_points"]:
+        return []
+    # One lump: spots within a sample and a half of each other.
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+
+    # The coarser way the scan samples: across, or along from the area per point.
+    # (Not from the gaps in sorted s: the scanner's 1 degree turn fills them in.)
+    per_point = 2 * q["lump_reach"] * (at[-1] - at[0] - 2 * q["end_margin"]) / len(s)      # mm^2
+    fine = max(float(np.median(steps)), 1e-3)
+    pitch = max(fine, per_point / fine)
+    pairs = cKDTree(np.column_stack([s[weak], off[weak]])).query_pairs(1.5 * pitch, output_type="ndarray")
+    n_groups, label = connected_components(
+        coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(weak), len(weak))), directed=False)
+    out = []
+    for g in range(n_groups):
+        idx = weak[label == g]
+        if len(idx) < q["lump_points"] or strong[idx].sum() < 2 or len(idx) * per_point < q["lump_min_area"]:
+            continue
+        size = np.array([np.ptp(s[idx]), np.ptp(off[idx])]) + pitch
+        if size.max() > q["lump_max_size"] or size.max() > 3 * size.min():
+            continue                                 # a ridge along the bead is its shape, not a drop
+        rows = np.flatnonzero(on)[idx]
+        out.append({"rows": rows, "s": float(s[idx].mean()), "w": float(w[rows].mean()),
+                    "height": float(over[idx].max()), "points": int(len(idx)), "area": float(len(idx) * per_point)})
+    return out
+
+
+def _longest_run(flags: np.ndarray) -> slice:
+    """The longest unbroken run of True."""
+    best, start = slice(0, 0), None
+    for i, flag in enumerate([*flags, False]):
+        if flag and start is None:
+            start = i
+        elif not flag and start is not None:
+            if i - start > best.stop - best.start:
+                best = slice(start, i)
+            start = None
+    return best
 
 
 # -- residual segmentation ---------------------------------------------------------
@@ -965,6 +1145,7 @@ class Region:
     # classification's fraction tests also judge.
     core_scan_idx: np.ndarray = field(repr=False, default=None)
     core_gold_pts: np.ndarray = field(repr=False, default=None)
+    proud: bool = False      # stands above both faces of the edge it sits on (`stands_proud`, F21)
 
 
 def step_band(gold: Golden, grid: tuple, misreg: float, q: dict):
@@ -1076,6 +1257,28 @@ def sideways_gain(gold: Golden, grid: tuple, rays: np.ndarray, cap: float = 20.0
     return gain
 
 
+def stands_proud(scan: np.ndarray, axis: np.ndarray, gold: np.ndarray, reach: float) -> tuple[np.ndarray, float]:
+    """How far each scan point stands above the highest golden surface within
+    `reach` of its ray, and how far the group's highest point stands above the
+    highest face near any of them (mm, toward the sensor).
+
+    What tells a drop on an edge from the edge itself (fixlist F21). Move an edge
+    sideways, or let a ray graze it, and a point lands on one face or the other or
+    between them: never above the higher one. A drop there does stand above it.
+    The ray's own golden point cannot tell them apart: beyond a busbar's edge it is
+    the surface 1.5 mm down, so a 0.3 mm drop read 1.8 mm tall over 0.1 mm^2 and
+    was thrown out as too deep for its size."""
+    d = gold[None] - scan[:, None]
+    up = np.einsum("ijk,ik->ij", d, axis)                       # scan above gold, along each ray
+    aside = np.sqrt(np.maximum(np.einsum("ijk,ijk->ij", d, d) - up ** 2, 0.0))
+    near = aside <= reach
+    rise = np.where(near, up, np.inf).min(axis=1)
+    rise[~np.isfinite(rise)] = -np.inf                          # nothing golden near: no evidence
+    face = near.any(axis=0)
+    top = float(up[:, face].min(axis=1).max()) if face.any() else -np.inf
+    return rise, top
+
+
 def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
               misreg: float | None = None) -> tuple[list[Region], dict]:
     """Ray-by-ray residual against the golden capture and its connected
@@ -1163,6 +1366,8 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
     scan_at[cap.index] = np.arange(len(cap.index))
     r_at = np.full(rows * cols, np.nan)
     r_at[common] = r
+    sd_at = np.zeros(rows * cols)
+    sd_at[common] = sd
 
     band = step_band(gold, cap.grid, misreg, q) if misreg is not None else None
     eight = np.ones((3, 3), bool)
@@ -1177,6 +1382,68 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
         order = np.argsort(ids, kind="stable")
         cells, ids = cells[order], ids[order]
         return np.split(cells, np.flatnonzero(np.diff(ids)) + 1)
+
+    def proud_region(group):
+        """The drop or particle these raised rays on an edge belong to (F21), with
+        its grid cells, or None: every ray round them that stands above both faces.
+        Not only the rays over threshold: next to an edge that allows for the edge
+        itself moving, and splits a drop on it in two."""
+        group = group[gold_at[group] >= 0]
+        if len(group) < q["grow_strong_min"]:
+            return None
+        axis = gold.axis[gold_at[group[0]]].astype(float)
+        side = np.abs(axis) <= 0.5                              # the directions across the view
+        span = gold.points[gold_at[group]][:, side]
+        if np.ptp(span, axis=0).max() > q["edge_max_size"]:
+            return None
+        # The higher face is at most a diagonal step between rays away, plus how far
+        # the capture may be out of place. One spacing was not enough: in a close-up
+        # snapshot (0.29 mm) seven rays on a cap's top, along its edge, found only
+        # the foam below and read as debris 6 mm tall (30 Dec 2026).
+        reach = max(q["edge_band"], np.sqrt(2) * gold.spacing + misreg)
+        lo, hi = span.min(axis=0) - 3 * reach, span.max(axis=0) + 3 * reach
+        # The rays round the group, out to 3 x reach: by its finest pitch, then trimmed to mm.
+        fine = float(np.median(gold.footprint[gold_at[group]])) / gold.spacing
+        k = int(np.ceil(3 * reach / max(min(gold.spacing, fine), 1e-3)))
+        rr, cc = group // cols, group % cols
+        box = (np.arange(max(rr.min() - k, 0), min(rr.max() + k + 1, rows))[:, None] * cols +
+               np.arange(max(cc.min() - k, 0), min(cc.max() + k + 1, cols))).ravel()
+        box = box[gold_at[box] >= 0]
+        pts = gold.points[gold_at[box]]
+        inside = ((pts[:, side] >= lo) & (pts[:, side] <= hi)).all(axis=1)
+        box, pts = box[inside], pts[inside]
+        least = np.maximum(q["k_sigma"] * sd_at, q["edge_min_rise"])[box]
+        cells = box[np.nan_to_num(r_at[box], nan=-np.inf) > least]
+        if len(cells) < q["min_points"]:
+            return None
+        rise, _ = stands_proud(cap.points[scan_at[cells]], gold.axis[gold_at[cells]].astype(float), pts, reach)
+        cells = cells[rise > np.maximum(q["k_sigma"] * sd_at[cells], q["edge_min_rise"])]
+        # Of those, the piece the group touches.
+        patch = np.zeros((rows, cols), bool)
+        patch.ravel()[cells] = True
+        r0, r1, c0, c1 = max(rr.min() - k, 0), rr.max() + k + 1, max(cc.min() - k, 0), cc.max() + k + 1
+        lab, _ = ndimage.label(patch[r0:r1, c0:c1], structure=eight)
+        mine = lab[cells // cols - r0, cells % cols - c0]
+        touched = np.unique(mine[np.isin(cells, group)])
+        cells = cells[np.isin(mine, touched)]
+        area = float(gold.footprint[gold_at[cells]].sum())
+        if len(cells) < q["min_points"] or area < q["min_area"]:
+            return None
+        here, golden = cap.points[scan_at[cells]], gold.points[gold_at[cells]]
+        size = np.ptp(golden[:, side], axis=0)
+        if size.max() > q["edge_max_size"]:
+            return None
+        # A drop is about as wide as it is long; rays that changed face are a line.
+        size = size + gold.spacing
+        if size.max() > q["line_aspect"] * size.min() or min(len(np.unique(cells // cols)), len(np.unique(cells % cols))) < 2:
+            return None
+        rise, top = stands_proud(here, gold.axis[gold_at[cells]].astype(float), pts, reach)
+        mats = gold.material[gold_at[cells]]
+        return Region("raised", len(cells), area, top if top > q["edge_min_rise"] else float(rise.max()),
+                      gold.material_names[int(np.bincount(mats).argmax())], 0.0,
+                      tuple(map(float, here.mean(axis=0))),
+                      (tuple(map(float, here.min(axis=0))), tuple(map(float, here.max(axis=0)))),
+                      scan_at[cells], golden, float(band[cells].mean()), proud=True), cells
 
     def region(kind, group):
         """The region these grid cells make, or None if it fails a filter."""
@@ -1200,7 +1467,12 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
         edge = band is not None and band[group].mean() > 0.5
         graze_shaped = line or edge
         span = max(len(np.unique(group // cols)), len(np.unique(group % cols)))
-        if graze_shaped and span >= 3 * q["min_thickness"] and npts / span < q["min_thickness"]:
+        # A line in mm a ray thick is a graze however short. The length floor is
+        # for regions judged only by sitting on an edge, where a short compact
+        # blob may be real. Short lines escaped it: 6-7 rays along a cap / foam
+        # boundary (same height, so no step edge) read as a false FOD (F10b) and a
+        # false dent (F10h), 18 Nov 2026.
+        if graze_shaped and (line or span >= 3 * q["min_thickness"]) and npts / span < q["min_thickness"]:
             return None
         gone = float((sidx < 0).mean())
         if area < (q["missing_min_area"] if kind == "missing" and gone > 0.5 else q["min_area"]):
@@ -1231,7 +1503,15 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
     for kind, mask, mask_w in (("raised", raised, raised_w), ("missing", missing, missing_w)):
         taken = np.zeros(rows * cols, bool)
         shaped = np.zeros(rows * cols, bool)     # strict pieces rejected for their shape, not their size
-        for group in components(mask):
+        groups = components(mask)
+        if kind == "raised" and band is not None:               # drops on edges first: each claims all its rays
+            for group in groups:
+                if band[group].mean() > 0.5 and not taken[group].any() and (found := proud_region(group)) is not None:
+                    regions.append(found[0])
+                    taken[found[1]] = taken[group] = True
+        for group in groups:
+            if taken[group].any():
+                continue
             reg = region(kind, group)
             if reg is not None:
                 regions.append(reg)
@@ -1394,6 +1674,10 @@ class Detector:
             aligned = False
             if self.do_align:
                 t, info["icp"] = align(cap, None, self.ref, self.p, fit=fits[ci], joint=joint)
+                # X, Y and yaw are as good as the captures they came from.
+                info["icp"]["datum_spacing_mm"] = max(
+                    f[1]["spacing_mm"] for cj, f in fits.items()
+                    if (captures[cj].name in joint[1] if joint is not None else cj == ci))
                 if not info["icp"].get("kept_fixture_pose"):
                     cap = cap.transformed(t)
                     captures[ci] = cap
@@ -1447,12 +1731,8 @@ class Detector:
         for i, (cap, m, _, info) in enumerate(per):
             t0 = time.perf_counter()
             pred = self.ref.as_measured(cap, moved, beads, scene) if scene else self.ref.golden(cap)
-            # How far this capture may still sit from the module: half a sample
-            # where the housing strips fixed X, Y and yaw (its own or the load's),
-            # else the fixture's own tolerance (an axis kept the fixture pose).
-            reg_axes = set(info.get("icp", {}).get("registered_axes", []))
-            misreg = pred.spacing / 2 if {"x", "y", "yaw"} <= reg_axes else \
-                max(pred.spacing / 2, self.p["residual"]["fixture_tol"])
+            misreg = misregistration(info.get("icp", {}), pred.spacing, self.p["residual"]["fixture_tol"],
+                                     self.p["residual"]["placed_tol"])
             regions, info["residual"] = residuals(cap, pred, self.p, misreg=misreg)
             info["residual"]["misregistration_mm"] = misreg
             del pred
@@ -1464,6 +1744,8 @@ class Detector:
             per[i] = (cap, m, regions, info)
             timings[f"{cap.name}:residual"] = time.perf_counter() - t0
         self._regions(per, findings)
+        if self.stage == "post_weld":
+            self._lumps(per, findings)
         result = "NOK" if findings else ("INCOMPLETE" if uncovered else "OK")
         return DefectReport(self.stage, findings, measurements, uncovered, cap_info, detect_hash(),
                             {k: round(v, 2) for k, v in timings.items()}, result)
@@ -1481,6 +1763,23 @@ class Detector:
             if pair is not None and (best is None or pair.support > best[1].support):
                 best = (cap, pair, m)
         return best
+
+    def _best_for_seam(self, per, i: int, tol: float):
+        """The capture to read stitch `i` from: of those that see as much of it as
+        any, the one that samples finest across the bead. Path, bow and width all
+        lie across it, and a sweep whose laser line runs along the weld samples
+        there at its coarse profile pitch: it read a 0.11 mm bow as 0.03 mm while
+        a sweep across the same weld had it (fixlist F17)."""
+        seen = []
+        for cap, m, _, _ in per:
+            pair = m.seams.get(i)
+            if pair is not None and capable(m.gold, tol, self.p):
+                seen.append((cap, pair, m))
+        if not seen:
+            return None
+        whole = max(pair.gold["coverage"] for _, pair, _ in seen) - 0.05
+        return min((x for x in seen if x[1].gold["coverage"] >= whole),
+                   key=lambda x: (round(x[1].gold["across_step"], 2), -x[1].support))
 
     # pre-busbar -------------------------------------------------------------
 
@@ -1732,7 +2031,7 @@ class Detector:
         planes = getattr(self, "_gap_planes", {})
         out = {}
         for i, seam in enumerate(self.ref.labels.seams):
-            best = self._best(per, "seams", i, q["offset_tol"])
+            best = self._best_for_seam(per, i, q["offset_tol"])
             if best is None:
                 uncovered.setdefault("seam", []).append(i)
                 continue
@@ -1765,53 +2064,12 @@ class Detector:
             if g["coverage"] > 0.5 and s["coverage"] < q["missing_coverage"] and s["deep"] < q["hole_points"]:
                 found.append(("missing_weld", 1.0))
             else:
-                short = 1.0 - s["length"] / max(g["length"], 1e-9)
-                e["short"] = short
-                if short > q["short_tol"] and not gapped:
-                    found.append(("short_weld", short))
-                both = s["has"] & g["has"] & (np.abs(s["mids"]) <= g["nominal_length"] / 2)
-                if both.sum() >= 5:
-                    sm = s["mids"][both]
-                    dc = s["centre"][both] - g["centre"][both]
-                    basis = np.column_stack([np.ones(len(sm)), 1 - (2 * sm / g["nominal_length"]) ** 2])
-                    coef, *_ = np.linalg.lstsq(basis, dc, rcond=None)
-                    offset, sag = float(coef[0]), float(coef[1])
-                    # Drift: how much more each centreline wanders about its own
-                    # straight-plus-bow fit than the golden one does, not the
-                    # wander of their bin-by-bin difference. The difference
-                    # needs scan and golden bins to line up along the stitch;
-                    # alignment leaves up to half a profile pitch along X, and
-                    # bead texture then reads as drift on every clean stitch
-                    # (0.12-0.45 under a 0.15 mm fixture error).
-                    own = np.column_stack([basis, sm])
-                    # Path drift wanders over millimetres; below `drift_window`
-                    # the centreline holds only sampling artefacts. A bead's fine
-                    # ripple sampled at the line-scan's 0.1 mm pitch aliased into a
-                    # bin-by-bin alternation of +/-0.12 mm under some fixture
-                    # offsets, read as 0.2 mm of drift on clean stitches. A running
-                    # mean over the window removes it; a 6 mm-wavelength drift
-                    # loses ~5% (sinc 1/6).
-                    win = max(1, int(round(q["drift_window"] / q["bin"])))
-
-                    def wander(c):
-                        if win > 1 and len(c) > win:
-                            c = np.convolve(c, np.ones(win) / win, mode="valid")
-                            o = own[(win - 1) // 2:(win - 1) // 2 + len(c)]
-                        else:
-                            o = own
-                        e = c - o @ np.linalg.lstsq(o, c, rcond=None)[0]
-                        return 1.4826 * float(np.median(np.abs(e - np.median(e))))
-                    ws, wg = wander(s["centre"][both]), wander(g["centre"][both])
-                    drift = float(np.sqrt(2) * np.sqrt(max(ws ** 2 - wg ** 2, 0.0)))
-                    width = float(np.nanmedian(s["width"][both]) / np.nanmedian(g["width"][both]) - 1)
-                    # The same from cross-section over crown height (a bead's
-                    # area is width x crown x a shape constant): recorded beside
-                    # the edge-percentile width while the two are compared (1.8).
-                    e["width_change_area"] = float(
-                        np.nanmedian(s["area"][both] / s["crown"][both]) /
-                        np.nanmedian(g["area"][both] / g["crown"][both]) - 1)
-                    crown = float(np.nanmedian(s["crown"][both]) - np.nanmedian(g["crown"][both]))
-                    e.update(offset=offset, sagitta=sag, drift=drift, width_change=width, crown_change=crown)
+                e.update(bead_change(s, g, q))
+                if e["short"] > q["short_tol"] and not gapped:
+                    found.append(("short_weld", e["short"]))
+                if "offset" in e:
+                    offset, sag, drift = e["offset"], e["sagitta"], e["drift"]
+                    width, crown = e["width_change"], e["crown_change"]
                     if not gapped:
                         if abs(sag) > q["arc_tol"]:
                             found.append(("weld_arc", abs(sag)))
@@ -1820,7 +2078,7 @@ class Detector:
                         if drift > q["drift_tol"]:
                             found.append(("weld_path_drift", drift))
                         if abs(width) > q["width_tol"]:
-                            found.append(("width_deviation", float(np.nanmedian(s["width"][both]))))
+                            found.append(("width_deviation", (1 + width) * self.cfg.weld_stitch_w))
                     if crown < -q["crown_tol"]:
                         found.append(("weld_underfill", -crown) if gapped else ("reinforcement", crown))
                     elif crown > q["crown_tol"]:
@@ -1873,6 +2131,32 @@ class Detector:
                         np.radians(abs(sc.yaw_deg - g.yaw_deg)) * max(g.ex, g.ey) / 2
                     outlines.append((sc, band))
                 outlines.append((g, band))
+            # Cells that detection moved, the same way. A cell's cap meets the foam
+            # pad beside it at the same height, so the step band cannot see that
+            # edge, yet a shoulder and gap narrower than a snapshot's ray spacing
+            # lie between them. A cell 0.167 mm shifted, measured to 5 um, left a
+            # row of cap rays 0.5-1 mm deep there under a 0.25 mm misregistration:
+            # a "missing region on aluminium_cap" on all 4 trials of one GRR part
+            # (fixlist F10h, 18 Nov 2026). Only moved cells: an unmoved cap edge
+            # keeps its full sensitivity to FOD and dents.
+            #
+            # Each cell's band is judged on its own: a moved edge explains residuals
+            # along that edge, not a gap between two. Pooled, two neighbours' bands
+            # (0.25 mm plus motion, each side) covered over half of the 1.5 mm foam
+            # gap between them, and a wholly missing pad was dropped as edge noise
+            # when rounding made every cell read 0.05 mm off (v4 missing_pad
+            # L0_1_s4, 30 Dec 2026).
+            cell_bands: list[list[tuple[Rect, float]]] = []
+            for k in range(self.cfg.n_cells):
+                mo = self._motions.get(("cell", k))
+                if mo is None or not _moves(mo, self.p):
+                    continue
+                g = Rect(float(self.cfg.cell_centre_x(k)), 0.0, 0.0, float(self.cfg.cell_t), float(self.cfg.cell_w))
+                c = mo @ np.array([g.cx, g.cy, 0.0, 1.0])
+                dyaw = float(np.degrees(np.arctan2(mo[1, 0], mo[0, 0])))
+                band = max(q["edge_band"], m.gold.spacing) + np.hypot(c[0] - g.cx, c[1] - g.cy) + \
+                    np.radians(abs(dyaw)) * max(g.ex, g.ey) / 2
+                cell_bands.append([(g, band), (Rect(float(c[0]), float(c[1]), dyaw, g.ex, g.ey), band)])
             # Weld beads too: alignment leaves up to half a profile pitch, and a
             # bead's ends and toes then leave slivers just like a part's edges.
             for pair in m.seams.values():
@@ -1893,9 +2177,9 @@ class Detector:
             # profilometer (~1 um noise) sees it as a dent or spatter: 10/10 in-spec
             # reinforcement modules rejected (1.7 arm column, 12 Nov 2026). Out of
             # spec, the seam's own finding covers it. The bead is as wide as its
-            # widest in-spec width. Cost: a drop landing on a bead is not reported
-            # (the fixed pass already misses those, bead band). Reshaping the beads
-            # instead is deferred (status_update.md, "Deferred to refine").
+            # widest in-spec width. Drops on a bead are
+            # `_lumps`' job, judged against the bead's own shape (F20). Reshaping the
+            # beads instead is deferred (status_update.md, "Deferred to refine").
             judged = []
             for pair in m.seams.values():
                 g = pair.gold
@@ -1911,21 +2195,46 @@ class Detector:
                     continue
                 def edge_fraction(scan_idx, gold_pts):
                     pts = np.vstack([x for x in (cap.points[scan_idx], gold_pts) if len(x)])
-                    near_edge = _near_outline(pts[:, :2], outlines)
+                    # A drop above both faces is not the edge, wherever a moved part put it (F21).
+                    near_edge = _near_outline(pts[:, :2], outlines) & (not reg.proud)
                     for rect in bare + judged:
                         near_edge |= _in_rect(pts[:, :2], rect, q["edge_band"])
+                    if not reg.proud:
+                        near_edge = _near_one_part(pts[:, :2], near_edge, cell_bands)
                     return (explained[scan_idx].sum() + near_edge.sum()) / max(len(pts), 1)
 
                 frac = edge_fraction(reg.scan_idx, reg.gold_pts)
                 if reg.core_scan_idx is not None:
                     frac = max(frac, edge_fraction(reg.core_scan_idx, reg.core_gold_pts))
-                if frac > 0.5 or reg.on_step > 0.5:
+                if frac > 0.5 or (reg.on_step > 0.5 and not reg.proud):
                     continue
                 cls = self._region_class(reg)
                 findings.append(Finding(cls, reg.peak if np.isfinite(reg.peak) else reg.area,
                                         reg.location, reg.bounds, cap.name, f"{reg.kind} region on {reg.material}",
                                         {"area_mm2": reg.area, "points": reg.n, "peak_mm": reg.peak,
                                          "missing_fraction": reg.missing_fraction}))
+
+    def _lumps(self, per, findings):
+        """Drops on and beside beads (`bead_lumps`), from every capture that
+        measured the bead. A bead with a finding of its own is left to it, and a
+        drop already reported, by another capture or by the residuals, is one drop."""
+        taken = {f.feature for f in findings}
+        for cap, m, _, _ in per:
+            for i, pair in m.seams.items():
+                sc = pair.scan
+                if sc is None or not sc["lumps"] or any(t.startswith(f"seam {i} (") for t in taken):
+                    continue
+                for lump in sc["lumps"]:
+                    lo, hi = np.array(lump["lo"]), np.array(lump["hi"])
+                    at = (lo + hi) / 2
+                    if any(f.cls == "spatter" and np.all(at >= np.array(f.bounds[0]) - 0.5) and
+                           np.all(at <= np.array(f.bounds[1]) + 0.5) for f in findings):
+                        continue
+                    findings.append(Finding("spatter", lump["height"], tuple(map(float, at)),
+                                            (tuple(map(float, lo)), tuple(map(float, hi))), cap.name,
+                                            f"lump on seam {i}",
+                                            {"area_mm2": lump["area"], "points": lump["points"],
+                                             "peak_mm": lump["height"]}))
 
     @staticmethod
     def _absorbed(reg: Region, findings) -> bool:
@@ -2001,17 +2310,51 @@ def _terminal_entry(cap: Capture, pair, t, p: dict) -> dict:
 def _bead_span(prof: dict, bin_: float) -> tuple[float, float] | None:
     """Along-seam extent (from, to) of the longest melted run in a seam
     profile (`measure_seam`), or None if nothing melted."""
-    best, start = (0, 0, 0), None
-    for i, flag in enumerate(list(prof["has"]) + [False]):
-        if flag and start is None:
-            start = i
-        elif not flag and start is not None:
-            if i - start > best[0]:
-                best = (i - start, start, i - 1)
-            start = None
-    if best[0] == 0:
+    run = _longest_run(prof["has"])
+    if run.stop == run.start:
         return None
-    return float(prof["mids"][best[1]] - bin_ / 2), float(prof["mids"][best[2]] + bin_ / 2)
+    return float(prof["mids"][run.start] - bin_ / 2), float(prof["mids"][run.stop - 1] + bin_ / 2)
+
+
+def _shortfall(scan: dict, gold: dict) -> float:
+    """How much shorter the bead is than the golden one, as a fraction of the
+    stitch's design length. Both lose the same bit of length to their round
+    ends and stop crater, so the difference is in millimetres of stitch."""
+    return (gold["length"] - scan["length"]) / gold["nominal_length"]
+
+
+def bead_change(s: dict, g: dict, q: dict) -> dict:
+    """How a bead (`measure_seam`) differs from the golden one: `short` always,
+    and offset, sagitta, drift, width_change and crown_change when enough of the
+    two overlap to say."""
+    e = {"short": _shortfall(s, g)}
+    both = s["has"] & g["has"] & (np.abs(s["mids"]) <= g["nominal_length"] / 2)
+    ends = _bead_span(s, q["bin"])
+    if ends is None:
+        return e
+    # The path is read away from the bead's ends: within a pool's radius of an
+    # end the melt is fed from one side only, so the bead there lies where the
+    # path was a little further in. Fitting a bow through the ends read it 8 %
+    # short (fixlist F17).
+    path = both & (s["mids"] >= ends[0] + q["end_margin"]) & (s["mids"] <= ends[1] - q["end_margin"])
+    if path.sum() < 5:
+        return e
+    at = s["mids"][path]
+    dc = s["centre"][path] - g["centre"][path]
+    basis = np.column_stack([np.ones(len(at)), 1 - (2 * at / g["nominal_length"]) ** 2])
+    coef, *_ = np.linalg.lstsq(basis, dc, rcond=None)
+    # Drift: what is left of the path once offset and bow are out, as the
+    # amplitude of the sine with the same RMS. A tilt of the path against the
+    # busbar stays in: it is drift too, and fitting it away took part of a slow
+    # wander with it. A path wanders over millimetres, while the scanner's noise is
+    # new in every bin, so what changes from one bin to the next is noise and comes
+    # off: 0.013 mm a bin on the fixed scanner, from the weld's dim flanks.
+    left = dc - basis @ coef
+    noise = np.mean(np.diff(left) ** 2) / 2
+    e.update(offset=float(coef[0]), sagitta=float(coef[1]), drift=float(np.sqrt(2 * max(np.mean(left ** 2) - noise, 0.0))),
+             width_change=float(np.nanmedian(s["width"][both]) / np.nanmedian(g["width"][both]) - 1),
+             crown_change=float(np.nanmedian(s["crown"][both]) - np.nanmedian(g["crown"][both])))
+    return e
 
 
 def short_bead_stretches(seams: dict, q: dict, stitch_w: float) -> list[Rect]:
@@ -2035,7 +2378,7 @@ def short_bead_stretches(seams: dict, q: dict, stitch_w: float) -> list[Rect]:
         if sc is None or g is None:
             continue
         ss, gs = _bead_span(sc, bin_), _bead_span(g, bin_)
-        if ss is None or gs is None or 1 - (ss[1] - ss[0]) / (gs[1] - gs[0]) > q["short_tol"]:
+        if ss is None or gs is None or _shortfall(sc, g) > q["short_tol"]:
             continue
         u, c = np.asarray(sc["u"], float), np.asarray(sc["centre_xy"], float)
         yaw = float(np.degrees(np.arctan2(u[1], u[0])))
@@ -2057,6 +2400,12 @@ def _near_outline(xy: np.ndarray, rects: list[tuple[Rect, float]]) -> np.ndarray
         inside_band = (np.abs(du) <= band) & (dv <= band) | (np.abs(dv) <= band) & (du <= band)
         near |= inside_band
     return near
+
+
+def _near_one_part(xy: np.ndarray, near: np.ndarray, parts: list[list[tuple[Rect, float]]]) -> np.ndarray:
+    """`near`, plus the points within reach of the one part of `parts` that
+    accounts for the most of them -- never of several parts pooled."""
+    return max((near | _near_outline(xy, bands) for bands in parts), key=np.count_nonzero, default=near)
 
 
 def scan_problem(path: Path, run: Path, stage: Stage) -> tuple[str, set]:

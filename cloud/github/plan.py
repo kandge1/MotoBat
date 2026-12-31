@@ -1,0 +1,37 @@
+"""Split dataset v6 into GitHub Actions jobs (.github/workflows/dataset.yml).
+
+    python cloud/github/plan.py smoke|full     # prints first=, rest= and known=<json>
+
+A job is one `python -m defectgen.dataset ... --shard i/N`, so no case is ever run twice. It must
+finish well inside GitHub's 6 h per job, and `rest` must stay under 256 jobs (one matrix).
+"first" is what runs before anything else: the pilot cases (smoke), or every clean module (full).
+"rest" starts only if the clean modules show no systematic false alarms (merge.py --gate).
+"""
+import json
+import sys
+
+# Only the s1 view plan: v4 compared it with s0 and accepted it (30 Dec 2026).
+# out folder (= plan), setup, tier, extra arguments, number of jobs
+SMOKE = [("s1", "fixed+arm", "pod", "--pilot", 10), ("s1", "fixed", "pod", "--pilot", 2)]
+CLEAN = [("s1", "fixed+arm", "clean", "", 10), ("s1", "fixed", "clean", "", 2)]
+REST = [("s1", "fixed+arm", "pod", "", 48), ("s1", "fixed+arm", "grr", "", 15), ("s1", "fixed", "pod", "", 12), ("s1", "fixed", "grr", "", 4)]
+
+# The known cases, in a smoke run: setup and number of jobs. 20 arm jobs fill 12 machines best (~70 min for
+# all 276 cases, from the times of 30 Dec 2026); 9 left machines idle at the end (~91 min).
+KNOWN = [("fixed", 2), ("arm", 20), ("fixed+arm", 1)]
+
+
+def jobs(steps):
+    return [{"id": f"{plan}-{setup.replace('+', '_')}-{tier}-{i:02d}", "plan": plan, "setup": setup, "tier": tier,
+             "extra": extra, "shard": f"{i}/{n}"}
+            for plan, setup, tier, extra, n in steps for i in range(n)]
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1]
+    first, rest = (jobs(SMOKE), []) if mode == "smoke" else (jobs(CLEAN), jobs(REST))
+    assert len(first) <= 256 and len(rest) <= 256
+    print("first=" + json.dumps(first))
+    print("rest=" + json.dumps(rest))
+    print("known=" + json.dumps([{"id": f"{s.replace('+', '_')}-{i}", "setup": s, "shard": f"{i}/{n}"}
+                                 for s, n in KNOWN for i in range(n)] if mode == "smoke" else []))

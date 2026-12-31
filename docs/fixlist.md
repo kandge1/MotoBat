@@ -117,7 +117,7 @@ Ordered by what each can cost, worst first.
 | # | Item | Blocks | Can it change a conclusion? |
 |---|---|---|---|
 | D1 | MDPI 0.1 mm tolerance | results 1.8–1.12 | **Yes** |
-| D2 | Module-line cycle time | task 2.7 | **Yes** — leaves the central comparison half-answered |
+| ~~D2~~ | ~~Module-line cycle time~~ — **answered 25 Nov 2026 in task 2.7** (sourced; see D2) | task 2.7 | was **Yes** |
 | D3 | CMC component height | next CAD pass on the CMC | No — a design decision |
 | D4 | `Mount v3` mass | task 2.3 write-up | No |
 | D5 | ø31.5 centring diameter | nothing, unless physically built | No |
@@ -157,6 +157,14 @@ would make the arm look either trivially fine or hopelessly slow.
 
 **To close.** Find a real module-line takt, or state the assumption explicitly in the README's
 Limitations section rather than quietly adopting the proposal's number.
+
+**Answered 25 Nov 2026 (task 2.7, arm lane).** Two sourced figures, read on the pages themselves:
+**59 s per module** on a fully automated module line (PIA Group, reference "Fully automated
+production line for battery packs": "Cycle time: 59 sec/module | 184 sec/pack"), and **4–7 min per
+module** for a 12-cell prismatic module (batterydesign.net, "Battery Assembly Times", Peugeot e208:
+"Assembly time per module ~ 4 to 7 minutes/module"). An 18 s module takt attributed to AMD Machines
+in search results is **not** on their case-study page and is not used. The proposal's 1.5–2.5 s is
+not used either. 2.7's verdict against 59 s is in `status_update.md`, task 2.7.
 
 ### D3 — CMC component height
 
@@ -309,16 +317,22 @@ CAD, not the detector. Write-up: `project_plan.md` §4B.6, "A strip that moves w
 
 | # | Item | Kind | Blocks |
 |---|---|---|---|
-| F1 | Carrier 0.16 high lifts busbars past the 0.15 gap tolerance | tolerance contradiction | in-spec false-reject rate of `carrier_seating` (1.8) |
-| F2 | Busbar 0 rests 0.5 mm high after an in-spec 0.1 mm Y shift | CAD check | in-spec false-reject rate of `busbar_shift` (1.8) |
-| F3 | Narrow beads over-read in width | detector limitation | in-spec width false rejects (1.8) |
-| F4 | Weld bow measure has ~no margin to its tolerance | detector limitation | false-alarm rate (1.8) |
+| F1 | Carrier 0.16 high lifts busbars past the 0.15 gap tolerance — **decided 18 Nov 2026**: carrier tolerance ≤ gap tolerance (0.15), applied at dataset 2 | tolerance contradiction | in-spec false-reject rate of `carrier_seating` (1.8) |
+| F2 | Busbar 0 rests 0.5 mm high after an in-spec 0.1 mm Y shift — **found 18 Nov 2026**: one carrier tab at 0.05 mm clearance, **fixed 29 Dec 2026** in the exported STL and STEP; the Fusion design still has it | CAD check | in-spec false-reject rate of `busbar_shift` (1.8) |
+| F3 | Narrow beads over-read in width — **accepted 18 Nov 2026**, revisit with the welding follow-up | detector limitation | in-spec width false rejects (1.8) |
+| F4 | Weld bow measure has ~no margin to its tolerance — **accepted 18 Nov 2026**: ~1 per 1000 modules until a seam limit is sourced | detector limitation | false-alarm rate (1.8) |
 | ~~F5~~ | ~~Arm cases run on one core: ~270 s per welded module~~ — **first pass done 12 Nov 2026**: 1.6–2× faster, results unchanged | speed | cheap reruns: 1.13 held-out set, any detector change |
 | F6 | The arm column measured a flawed arm plan: FOD 60 %, in-spec welds rejected, wall dents 12/20 — **fixed 12 Nov 2026**, arm column to be rerun | coverage + detector | a fair fixed-vs-arm verdict (1.10) |
 | F7 | The v2 arm rerun raised 1,126 false-alarm regions in 9 of its first 128 modules, plus 7 single ones — **fixed 13 Nov 2026**, rerun v2 stopped | detector | a false-alarm rate that means something; the v2 run was spending 30 h on it |
 | F8 | F7's honest dim-ray threshold lost fixed spatter drops: evidence spread over a region — **fixed 14 Nov 2026** (a small compact group is a region on its summed evidence; first form withdrawn: it drew foam-edge lines) | detector | spatter detection rate on both setups (1.8) |
 | F9 | Arm cells placed from one terminal: a 0.08° yaw step on a 57.5 mm lever moved unmoved cells 0.1 mm in the module as measured — **fixed 14 Nov 2026** (both terminals) | detector | arm false-alarm rate; arm cell yaw / position (1.8, 1.9) |
-| F10 | v3 (dataset 1): FOD 0.4 mm escapes, a false FOD on foam, two wrong-class calls, spatter partly found, in-spec over-reads, and a wrong-class false alarm the scorer does not count. a, c, h **fixed 16 Nov 2026, confirmed 17 Nov** (check run `data/check_f10.sh`: 249/249 known cases, null sweep 0 false alarms fixed, 1 arm = b); d is the generated flush weld, not the detector; the rest stated | detector + scorer | arm POD (1.10); an honest false-alarm rate (1.8); v4 (realism) must start from the fixed detector |
+| F10 | v3 (dataset 1): FOD 0.4 mm escapes, a false FOD on foam, two wrong-class calls, spatter partly found, in-spec over-reads, and a wrong-class false alarm the scorer does not count. a, c, h **fixed 16 Nov 2026, confirmed 17 Nov** (check run `data/check_f10.sh`: 249/249 known cases, null sweep 0 false alarms fixed, 1 arm = b). **b, h (detector side) and k fixed 18 Nov, confirmed 19 Nov** (branch `fixlist/1_X`, check `data/check_fixlist.sh` → `data/dataset_fx1/`: 253/253 known cases; false alarms fixed 0 / 267, arm 0 / 277; recall unchanged on both setups). d is the generated flush weld, not the detector; e, f, g, i, j stated (sensor class or design) | detector + scorer | arm POD (1.10); an honest false-alarm rate (1.8); v4 (realism) must start from the fixed detector |
+| F11 | v4's arm column flies task 2.9's minimum-time plan, scored **with** the fixed pass: a `fixed+arm` setup, a plan-folder option, and an acceptance test for the one-point-under plan — **requested 26 Nov 2026 from the arm lane; first pass done 13 Dec 2026** (`--setups fixed+arm --plans`, `plan_accept.py`) | dataset setup + plan | the v4 fixed-vs-arm comparison at a real cycle time (2.7, 2.9) |
+| F12 | A part resting on a FOD chip never inherits the `fod` cause: weld damage FOD caused is labelled `unattributed` — **found 27 Nov 2026 by the Phase 3 lane; fixed 19 Dec 2026** | generator (labels) | which defect a bad seam is credited to (3.4's pre-weld reject credit); no detection result |
+| F13 | Two more in-spec / don't-care limits that still give bad welds: terminal tilt 0.248° (in spec) and FOD 0.10–0.15 mm (don't care) — **found 27 Nov 2026 by the Phase 3 lane** | spec (like F1) | the pre-weld gate's rules (3.4), the dataset's truth labels for those levels |
+| F14 | Fixed-line X reads in 0.05 mm steps, so the same cell or busbar shift is found or missed by luck of the placement — **fixed 30 Dec 2026**: the pallet sits 1° turned under the scanner | station design | cell and busbar position, cell yaw (1.9's 50 % %GRR; review G9) |
+| F15 | A wholly missing foam pad passed: two neighbouring cells' edge bands together excused the gap — **fixed 30 Dec 2026** (one cell at a time) | detector (from F10h's fix) | `missing_pad` detection |
+| F16 | A side-on wall sweep could spin freely in registration, up to 9.3°, and report a false "missing region" — **fixed 30 Dec 2026** (directions a view cannot hold keep the station pose) | detector | v4's arm false alarms (2 of 775) |
 
 ### F1 — Carrier seating vs busbar gap
 
@@ -330,6 +344,13 @@ gap.
 **To close.** Source both tolerances (D1, §3.7.9). If both hold, the carrier tolerance must be
 tighter than the gap's; if not, one of them changes. It is a spec decision, not a fix.
 
+**Decided 18 Nov 2026.** A carrier may not sit higher than the busbar gap it creates, so the carrier
+tolerance is at most the gap tolerance: `carrier.dz_tol` 0.20 → 0.15 (still assumed, A; D1 can
+change both). **Applied at the start of dataset 2, not now:** dataset levels are multiples of the
+tolerance, so the change renames every `carrier_seating` case (0.16 → 0.12) and breaks dataset 1's
+labels and its known cases. Dataset 2 re-keys the carrier known cases when it changes the config.
+Until then, dataset 1's 5/10 in-spec carrier rejects are this contradiction, not the detector.
+
 ### F2 — Busbar 0 lifts on an in-spec shift
 
 **What it is.** `pod/busbar_shift/L0_0.1_s0`: busbar 0 shifted dy −0.10 mm (pose tolerance ±0.2)
@@ -339,6 +360,50 @@ The detector reads `busbar_liftoff` 0.50, which is right for the generated part.
 
 **To close.** In Fusion, check what is within 0.1–0.2 mm of busbar 0's −Y edge (carrier rib,
 terminal window, wall). Then either add clearance or record the real limit.
+
+**Found 18 Nov 2026 (in the exported meshes, not yet in Fusion).** It rests on the **carrier**: one
+tab on the outer (−Y) wall of busbar 0's slot, 7.5 mm long, top at the carrier top (z 102.0, 1 mm
+above the terminal tops). Every other slot wall of all five busbars clears its busbar by 1.50–1.55 mm
+(E7's relief); this one by **0.05 mm**. A 0.1 mm −Y shift puts the busbar's edge on it.
+- Module frame: x −31.75 to −24.25, y −66.0 to −63.55. That is between cells 4 and 5 (the 5th and
+  6th from −X), under the 6-terminal series busbar, on the side-plate side of its slot.
+- `busbar_carrier.stl` as exported (before `parts.py` turns it 90° about Z and centres it): x −66.0
+  to −63.55, y +24.25 to +31.75, measured from the body's bounding-box centre, at its top face.
+- Looks like the E7 relief cut missed one rib. **Fix in Fusion:** extend the relief past this tab,
+  re-export `busbar_carrier.stl`. Expected effect: `pod/busbar_shift/L0_0.1_s0` false reject → pass
+  (a BETTER in the known cases), nothing else, since no other busbar comes near it.
+- The known-cases fingerprint now includes the module meshes (`known_cases/run.py`), so a re-export
+  needs a known-cases pass like any code change.
+
+**It reaches further than busbar shifts (29 Nov 2026, from the Phase 3 lane).** The weld
+counterfactual (arm lane, `analysis/weld_counterfactual.py`: each of v3's 125 pre-weld cases with
+damage, rebuilt through to post_weld from its `case.json`; results in MotoBat-arm
+`data/decision/weld_counterfactual.json`) has **16 cases where busbar 0 settles tipped 72–85 mrad
+(4.1–4.9°)**. Every other busbar in every case stays at ≤ 9 mrad. This is F2's 4.8°, and the list
+includes F2's own case. The 16 cases come from five families: `fod` 6 (L0 0.05 s3, s4; L2 0.15 s0;
+L3 0.25 s2, s4; L5 0.6 s4), `terminal_tilt` 6 (L1 s4, L2 s4, L4 s0, s2, L5 s0, L6 s2),
+`busbar_shift` 2 (L0 0.1 s0, L6 0.6 s2), `reversed_polarity` 1 (L0 s2), `terminal_height` 1
+(L1 0.08 s1). Any small upset under or beside busbar 0, including a 0.05 mm chip under the carrier
+(carrier 0.88 mrad), is enough to put its edge on the 0.05 mm tab.
+- The Phase 3 lane first called this a settle artifact. It isn't: the case list and the angle match F2.
+- Until the tab is fixed, the Phase 3 credit leaves these 16 cases out (`decision_check.py`,
+  `TIPPED_MRAD` 20). Expected effect of the Fusion fix: all 16 settle normally. That changes their
+  seam counts and their post-weld labels, not only `busbar_shift` L0. Re-run the counterfactual after
+  the re-export.
+
+**Fixed 29 Dec 2026, on the exported files, not in Fusion.** The wall was a 7.5 × 1.5 × 1.0 mm block
+(11.25 mm³) that touched busbar 0 (0.00 mm clearance, not the 0.05 above). The STEP exports before and
+after E7 differ by 416.25 mm³ = 37 such blocks, and there are 38 walls: E7 missed one.
+- Cut from `busbar_carrier.stl` and from the post-E7 STEP (`cad/module/busbar_carrier.step.step`),
+  saved as `cad/module/busbar_carrier_f2.step`. 11.25 mm³ removed, nothing else changed; all 38 walls
+  now clear by 1.5 mm. **The Fusion design still has the block**, and so does `module_assembled.stl`
+  (reference only). A re-export would bring it back;
+  `test_module.py::test_every_carrier_slot_wall_clears_its_busbar` catches that.
+- The 16 tipped cases, rebuilt to pre_weld: busbar 0 now sits like the other four in 15, and in
+  `reversed_polarity` L0_1_s2 all five tilt together (48.5 mrad, the reversed cell).
+- In the dataset itself only two cases change, `busbar_shift` L0_0.1_s0 and L6_0.6_s2: the other 14 are
+  scanned at pre_busbar, before any busbar is fitted. L0_0.1_s0 goes from NOK to OK on both setups.
+- Phase 3 lane: rerun the weld counterfactual once this merges.
 
 ### F3 — Narrow beads read about 1.4× in width change
 
@@ -350,6 +415,11 @@ was tried (`width_change_area`, kept in the reports): it reads narrow beads bett
 **To close.** A decision: accept and state it, or revisit with the welding follow-up
 (`welding_followup.md`), which judges beads against their expected shape.
 
+**Accepted 18 Nov 2026.** Stated as a sensor-model limit: about 2 in 10 in-spec ×0.84 beads are
+rejected for width. Revisited only with the welding follow-up.
+
+**Superseded 30 Dec 2026 by F17:** it was the edge measure, not the sensor.
+
 ### F4 — Weld bow noise reaches its tolerance
 
 **What it is.** On untouched seams the bow (sagitta) reading has p99.9 ≈ 0.098–0.106 mm against
@@ -357,6 +427,10 @@ was tried (`width_change_area`, kept in the reports): it reads narrow beads bett
 
 **To close.** A decision: accept about 1 per 1000 modules, smooth the bow measure, or source a
 real seam limit (ISO 13919-2, §3.7.9).
+
+**Accepted 18 Nov 2026.** About 1 false alarm per 1000 modules from the bow measure, stated with the
+false-alarm rate. Reopen when a real seam limit is sourced (ISO 13919-2) or if dataset 2's realism
+raises it.
 
 ### F5 — The arm column runs on one core
 
@@ -594,7 +668,7 @@ because realism usually makes these worse, not better.
 | # | What | Where | Effect | Suspected cause (unconfirmed) |
 |---|---|---|---|---|
 | a | **FOD 0.4 mm escapes**: 2/5, while 0.25 mm and 0.6 mm are 5/5. s2, s3, s4 found *nothing*; module passed | `pod/fod/L4_0.4_s{2,3,4}` (particles at x 70.3, 90.2, −44.9; z 95.4, 93.4) | **real escapes** (worst item) | not size: the bigger particle is found. Placement: where those particles sit (cell-top foam, between pads) relative to the arm views, or the raised-region filters (`max_aspect`, `edge_band`, `blob_max_area`) **Fixed 16 Nov, confirmed 17 Nov** (`data/check_f10.sh`: arm FOD 15/15). Cause: the graze tests counted grid cells on an anisotropic sweep grid, and the particle bridged the cap recess; both now apply only to lines in mm or regions on an edge. Found at 0.78–0.79 mm. |
-| b | **False FOD on foam**: 6 points, 0.56 mm², 0.26 mm high at [27.2, −46.4, 95.1] | `pod/handling_damage/L2_0.1_s4` (the injected dent was found) | 1 false alarm in ~970 arm modules (incl. the 400-module null sweep) | exactly at `residual.min_points: 6`. Raise the floor for raised regions on foam, or require an area/evidence margin over it **Stated, not fixed**: 1 in ~970 arm modules; held as a known case at fa 1. |
+| b | **False FOD on foam**: 6 points, 0.56 mm², 0.26 mm high at [27.2, −46.4, 95.1] | `pod/handling_damage/L2_0.1_s4` (the injected dent was found) | 1 false alarm in ~970 arm modules (incl. the 400-module null sweep) | exactly at `residual.min_points: 6`. Raise the floor for raised regions on foam, or require an area/evidence margin over it **Fixed 18 Nov, confirmed 19 Nov** (`data/check_fixlist.sh`: arm 0 false alarms in 277). Not foam as such: a line 6 rays long and one ray thick (0.08 × 1.45 mm), on cell 6's cap / foam boundary, which sits level, so no step edge marks it. The graze test only judged lines ≥ 7.5 rays long; a line in mm one ray thick is now a graze at any length. Rerun: fa 0, the dent still found, FOD 0.25 / 0.4 still hit. Known case lowered to fa 0. |
 | c | **Cap dent called `anomaly`**: handling damage 0.4 mm on the cell cap | `pod/handling_damage/L4_0.4_s{2,3}` | NOK, wrong class (3/5 counted) | the cap's classification rule; 0.2 and 0.8 mm are classed right **Fixed 16 Nov, confirmed 17 Nov** (arm handling damage 19/20, the miss is the L2 one below): a small region whose returned rays read a depth is a dent. Only these two findings in all of dataset 1 change. |
 | d | **Reinforcement 0.3 mm called `missing_weld`** (twice per module), **on both setups, same seeds** | `pod/reinforcement/L6_0.3_s{2,3}` | NOK, wrong class (3/5 each) | not the views: the same two generated beads fail on the line scan too. A tall crown on those stitches fails the seam fit and reads as no bead, or the generator makes an odd bead there; check the generated mesh first. 0.13–0.2 mm are right **Not a detector fault, stated**: the two seeds draw −0.3 mm on a 0.3 mm crown, a flush weld. Height cannot tell flush from no weld (§4B.6 already says so; heat tint can, `welding_followup.md`). |
 | e | **Spatter partly found**: L3 1/5, L4 3/5, L5 0/5 complete; every module still NOK | `pod/spatter/L{3,4,5}_*` | rejected, but drop count low | F8's region rule on arm geometry; check which drops are lost (shadowed by the bead? outside the weld sweep?) **Stated**: module decision 100 % (arm) / 87 % (fixed); complete recall is what the bead band costs. |
@@ -603,8 +677,8 @@ because realism usually makes these worse, not better.
 | i | **Fixed: weld arc under-read at 0.13**: read −0.077 / −0.096 against 0.1, 3/5 (0.11 was 4/5) | `pod/weld_arc/L3_0.13_s{0,3}` | 2 escapes; also an in-spec 0.08 read 0.119 (s2): spread both ways | arc measure noise on the line scan's sampling, σ ≈ 28 (`pr` reading error); arm σ 19 **Stated**: as f, fixed. |
 | j | **Fixed: 2 spatter modules with no drop found**, 0.15 mm | `pod/spatter/L3_0.15_s{1,2}` | real escapes (complete recall 7 %; the rest partial) | the bead band (§4B.4): drops on or beside the bead are not looked at; arm finds every module **Stated**: the bead band (§4B.4), a design choice. |
 | — | Fixed, known: cell shift 0.22 read 0.18–0.19 (3/5 missed), cell yaw reads in 0.025° steps, an in-spec 0.16 read 0.2001 | `pod/cell_shift/L2_*`, `pod/cell_yaw/*` | 1.9: cell X %GRR 50 % | the line scan's 0.1 mm pitch (§4B.4, 1.9); not a detector bug, a sensor-class result |
-| h | **Wrong-class false alarm, not counted**: `handling_damage` 0.98 mm "missing region on aluminium_cap" on a cell-position GRR part | `grr/.../cell_position_p2_l{0,1}_t{0,1}` (all 4: repeatable) | module NOK; **scorer reports `pass`, `false_alarms` 0** | detector: a shifted cell exposes/hides part of the cap as missing data. Scorer: a finding of a class other than the case's is not counted as a false alarm (same for F1/F2 below). Fix the scorer first, then recount every tier **Fixed 16 Nov**: `validate pr` lists GRR parts with a wrong-class finding and the in-spec GRR decision. The detector side (a shifted cell exposes cap as missing data) is open. |
-| k | **1000 mm standoff finds nothing at all** (1.11 sweep): 0 residual regions per capture although noise is 4× (noise ×4 at 500 mm gives 2842 false alarms); FOD 0.4 mm 2/3. Seams and busbar positions are reported uncovered, yet spatter and weld cases score `miss`, not `not_covered` | `data/sensitivity/standoff_1000/pod/*` (`residual.regions: 0`, `misregistration_mm: 0.1`, datum "housing tops only") | a sensor that is blind looks clean: 0 false alarms | the residual pass when the datum falls back to the fixture pose (misregistration 0.1 widens the step band?), and the scorer not passing the report's `uncovered` through for region classes. **Stated 16 Nov**, not looked at: no detector edits while check_f10 runs |
+| h | **Wrong-class false alarm, not counted**: `handling_damage` 0.98 mm "missing region on aluminium_cap" on a cell-position GRR part | `grr/.../cell_position_p2_l{0,1}_t{0,1}` (all 4: repeatable) | module NOK; **scorer reports `pass`, `false_alarms` 0** | detector: a shifted cell exposes/hides part of the cap as missing data. Scorer: a finding of a class other than the case's is not counted as a false alarm (same for F1/F2 below). Fix the scorer first, then recount every tier **Fixed 16 Nov**: `validate pr` lists GRR parts with a wrong-class finding and the in-spec GRR decision. **Detector side fixed 18 Nov, confirmed 19 Nov** (all 4 trials pass with no finding; arm GRR cell parts 0/5 rejected). The cell is measured to 5 µm (−0.162 vs −0.167), and noise-free the module as measured matches the real one ray for ray. The finding is one grid row of a snapshot (0.49 mm spacing), the last cap row before the foam, 0.45–0.98 mm deep and dim (signal 0.13 against 0.85). The cap and the foam beside it are both at z 95, so the step band does not see the shoulder and gap between them, and under that capture's 0.25 mm misregistration the row lands on the shoulder. Measured terminals and busbars had outline bands; measured cells had none. Now a cell detection moved gets one: edge band + its own motion. Unmoved cells get none, so cap-edge FOD keeps its sensitivity. The short-line graze rule (b) also catches it. Rerun: 2 of the 4 trials OK with no finding. Known cases added for all 4, with a new `other: 0` limit on wrong-class findings. |
+| k | **1000 mm standoff finds nothing at all** (1.11 sweep): 0 residual regions per capture although noise is 4× (noise ×4 at 500 mm gives 2842 false alarms); FOD 0.4 mm 2/3. Seams and busbar positions are reported uncovered, yet spatter and weld cases score `miss`, not `not_covered` | `data/sensitivity/standoff_1000/pod/*` (`residual.regions: 0`, `misregistration_mm: 0.1`, datum "housing tops only") | a sensor that is blind looks clean: 0 false alarms | the residual pass when the datum falls back to the fixture pose (misregistration 0.1 widens the step band?), and the scorer not passing the report's `uncovered` through for region classes. **Fixed 18 Nov (scorer); detector right.** Not blind: every 1000 mm module is `NOK` or `INCOMPLETE`, none `OK`. The datum falls back to the fixture pose (strip outlines need finer than 0.14 mm), so misregistration is 0.1 mm, not 0.05, and slope residuals within that reach are discounted. At the same σ (0.067) with the strip datum, the welded stage had 112 regions; here none. That is the allowance doing its job, not a lost pass. The scorer read only the station's design coverage; it now also reads the report's own `uncovered` (`dataset.unmeasured`), so a target on an unmeasured seam, cell or busbar is `not_covered`. Dataset 1 rescored in memory: no outcome changes. Sensitivity folders rescored: 24 cases at 1000 mm and the pitch 0.2 setting's cell pose and welds become `not_covered` ("n.m." in `summary.md`). Spatter and FOD stay misses: below a 4× noise floor |
 | — | Known, not new: carrier 0.16 lifts busbars (5/5 in-spec NOK), busbar 0 lifts on an in-spec 0.1 shift | `pod/carrier_seating/L1_0.16_*`, `pod/busbar_shift/L0_0.1_s0` | as F1, F2 | spec / CAD, not detector |
 | — | Expected: the smallest level (L2) of short_weld 0/5, reinforcement 1/5, weld_arc 2/5, weld_path_drift 2/5, cell_yaw 4/5, handling_damage 4/5 | `pod/*/L2_*` | where the POD curve starts | not a defect: these set a90/95 (1.10) |
 
@@ -618,3 +692,291 @@ understated (`validate pr` already counts them in `pod` as "other"). Then a, d, 
 still has 0 false alarms, and the affected families' POD rows are rerun. For v4: the v4 plan lists
 F10 and rechecks a, b, e and h after each realism factor.
 
+### F11 — v4's arm column: 2.9's minimum-time plan, scored with the fixed pass (requested 26 Nov 2026)
+
+**Where this comes from.** Task 2.9 (arm lane, `feature/hc10dt_gazebo`) re-picked each stage's views
+from 1.5's candidates by an exact minimum-time cover: only views base A can fly, sweeps at 50 / 100 /
+200 mm/s, and, the part that needs Phase 1, **the fixed line-scan's covered patches counted as done**,
+so the arm only fills what the fixed pass misses. The user chose the plan that gives up **one point of
+coverage per class** against v3 (`s1`), **provided it detects as well** as the plan that keeps v3's
+coverage (`s0`). Planned cycles at base A (2.7): v3's plan 61.7 / 56.5 / 76.2 s (pre-busbar / pre-weld
+/ post-weld); `s0` 46.9 / 35.9 / 64.4; **`s1` 36.6 / 32.5 / 52.1** with 11 / 8 / 12 views. v4 runs on
+Vultr later; nothing in Phases 2–3 waits on it (they use v3 as built).
+
+**The plan files** (arm lane, gitignored data; copy them across with the dataset):
+`data/plan29/s1/arm_fixed/<stage>.plan.json` (and `s0/arm_fixed` for the comparison), same format as
+1.5's `data/coverage/<stage>.plan.json`. Sweeps flown faster than 50 mm/s carry `speed_mm_s`,
+`rate_hz` and `pitch_mm` exactly as 1.5's `_fast` sweeps do, so `scan_setup` already flies them.
+Beside each: `<stage>.patches.npz` in 1.5's format with keys `required`, `fixed`, `arm` (this plan
+alone) and **`fixed+arm`** (either), written by `inspection_plan.py patches`; its coverage matches the
+plan's to the decimal.
+
+**What `defectgen` needs (Phase 1 code, not done here):**
+
+1. **A `fixed+arm` setup** in `dataset.py`: `SETUPS = ["fixed", "arm", "fixed+arm"]`, the `--setups`
+   choices, and in `scan_setup` the fixed capture (exactly the `fixed` branch) followed by the arm
+   plan's captures, all into one `detect()` call. Detection already fuses any number of captures;
+   this only adds one more of a different sensor. Scored like the others; `SetupCoverage.seen` reads
+   the `fixed+arm` key of the plan folder's `patches.npz`.
+2. **A plan-folder option**: `view_plan(stage, root)` and `SetupCoverage(folder)` are hard-wired to
+   `data/coverage`. Add a `plans:` key to `configs/dataset.yaml` (default `data/coverage`) and a
+   `--plans DIR` flag, used by the `arm` and `fixed+arm` setups, and record the folder in each case's
+   fingerprint so a v3 case and a v4 case are never mixed in a resume.
+3. Keep `arm` (alone, 1.5's plan or any `--plans`) for continuity with v3.
+
+**Acceptance: "one point under, as long as it performs the same" (user, 26 Nov).**
+
+- Run v4's must-find POD families on `fixed+arm` with `s1`. On the classes whose coverage `s1`
+  lowered the most, run the same cases with `s0`: handling damage (pre-busbar −0.8, post-weld −0.4
+  points), spatter (−0.8), weld seam (−0.5), FOD (pre-busbar −0.7, pre-weld −0.9), carrier seating
+  (pre-weld −1.0).
+- `s1` is accepted if, per class, its recall is not lower than `s0`'s beyond binomial noise at the
+  case counts used, its not-covered count does not rise beyond the coverage it gave up, and its false
+  alarms (null sweep) are not higher. Otherwise v4 uses `s0` (3–12 s slower per stage: pre-busbar and
+  pre-weld still inside the 59 s takt, post-weld 5 s over).
+- A local first check (26 Nov, arm lane, `scan_view_plan.py --variant`, the weld-defect test module
+  with two wall dents, all three stages, fixed capture included): **`s1` and `s0` gave the same
+  verdict on every label** (pre-busbar 2/2, pre-weld 3/3, post-weld 36/45; v3's arm alone 33/45),
+  0 false alarms. One module: a smoke test, not POD.
+
+**Done, first pass (13 Dec 2026, branch `fixlist/1_X`).**
+- `dataset.py`: `SETUPS = ["fixed", "arm", "fixed+arm"]`. `scan_setup("fixed+arm")` is the fixed
+  capture followed by the arm plan's captures, with the same calls and seeds as each setup alone,
+  on one placement (one fixture draw), into one `detect()`. Same as the 26 Nov smoke test's
+  `--variant ... 1`.
+- Plan folder: `--plans DIR` and dataset.yaml `plans:` (default `data/coverage`). Each `arm` /
+  `fixed+arm` score stores `plan: {folder, sha}` (a hash of the stage's `plan.json`). A resume that
+  meets a score from another plan, or from a changed plan file, stops with an error instead of
+  mixing the two (scores without a stamp count as 1.5's plan). `--rescore` reads each case's own
+  patch map. A 1.5 patch map without a `fixed+arm` key gets `fixed | arm`.
+- 2.9's `patches.npz` match `data/coverage`'s `fixed`, `required` and centroids exactly, so one
+  `--plans` folder scores every setup.
+- Acceptance: `python -m defectgen.plan_accept --s1 <root> --s0 <root>`. Per class: exact
+  one-sided McNemar on the paired hit/miss cases (α 0.05); `not_covered` rise ≤ the 95th
+  percentile of Binomial(N, Δcoverage), where Δ is area-weighted from the two `patches.npz`;
+  false alarms + false rejects of s1 ≤ s0's. It reproduces 2.9's coverage given up: FOD 0.66,
+  handling damage 0.83, carrier 0.96, spatter 0.81, seams 0.50 points.
+- `validate --setup fixed+arm`. Tests: 3 in `test_dataset.py`, 3 in `test_plan_accept.py`.
+- Smoke (`pod/fod/L3_0.25_s0`, `--setups fixed fixed+arm --plans data/plan29/s1/arm_fixed`): both
+  `hit`, 0 false alarms; `fixed+arm` = 12 captures (fixed + s1's 11 pre-busbar views),
+  registered once from the fixed pass; 163 s against 24 s for fixed alone.
+- Plan files copied to `data/plan29/{s0,s1}/arm_fixed` here (gitignored).
+- **Still to do for v4:** a known-cases pass (the fingerprint covers `dataset.py` and the yaml).
+  The cloud scripts still run `arm` and `fixed` from `data/coverage` and don't push `data/plan29`.
+
+**Not in scope here:** the realism factors themselves (F10's v4 caveat still applies), and robot pose
+error (Deferred table).
+
+**Cycle times changed, plan files did not (29 Nov 2026, Phase 3 refine group 4).** On the line, the
+HC10DT's transits between views are now held inside ±0.9 m of its stop. These are range limits in
+the planning scene (`view_reach.py --band 0.9`) that the robot's safety unit would also enforce.
+Before this, OMPL swung the arm out to 1.29 m and that set the station spacing. With the band,
+`s1` flies in **38.1 / 34.4 / 53.7 s** (was 36.6 / 32.5 / 52.1), measured on the line run. Only the
+transits were re-planned. The views, sweeps and `patches.npz` above are unchanged, so nothing
+in this item's `defectgen` work changes.
+
+### F12 — A part resting on a FOD chip does not inherit the `fod` cause (found 27 Nov 2026)
+
+**What it is.** `settle.py` adds support particles (FOD chips) to the surface parts settle on
+(`_supports`, line ~100). When a part moves, `_inherit` (line ~449) gives it the causes of
+whatever it now touches, but it only walks `plan.placements`, so it never looks at a particle. A
+carrier tipped by a chip under it, and the busbars that follow the carrier, therefore carry no
+cause. `weld._cause` then labels the bad seams `unattributed`. In the weld counterfactual, every bad
+seam of every `fod` case is `unattributed`.
+
+**Effect.** Labels only. Detection, POD and false alarms are untouched. What it breaks is the credit
+for a pre-weld FOD reject: Phase 3's `decision_check.py --credit` can't say which defect a prevented
+seam came from.
+
+**To close.** In `_inherit`, also check each support particle the contacts touch: the same
+`AxisCaster(...).extreme(contacts, highest=True)` test against `particle_mesh(p)`. Add the
+particle's class (`fod`) to `mine`. One test: a chip under the carrier gives the carrier's busbars'
+seams the cause `fod`. Labels change, so this needs a known-cases pass (code fingerprint).
+**Untouched in the Phase 3 lane:** `defectgen/` is this lane's.
+
+**Fixed 19 Dec 2026 (branch `fixlist/1_X`).** `_inherit` now also checks every support particle
+(FOD, debris) the contacts touch, with the same top-surface test, and adds the class of the defect
+that made it (`Target.particle`), so a debris chip gives `busbar_liftoff` and a FOD chip gives `fod`.
+Checked on `pod/fod/L1_0.1_s2` rebuilt to post_weld: the carrier, CMC and all five busbars inherit
+`fod`; seam causes went from 48 `unattributed` to 48 `fod`. Test:
+`test_module.py::test_a_part_tipped_by_a_fod_chip_inherits_fod`; 195 tests pass. Labels only, so no
+detection changes, but it changes the code fingerprint: covered by the known-cases pass before v4.
+Phase 3 lane: rerun the weld counterfactual / `decision_check.py --credit` after this merges.
+
+### F13 — Two more limits that are in spec but still give bad welds (found 27 Nov 2026)
+
+**What it is.** These are the same kind of contradiction as F1, found by the same weld
+counterfactual. A part pose the spec calls acceptable still leaves seams past `weld_gap_ok` once
+the module is welded. Cases where busbar 0 tipped (F2) are left out of the counts below.
+- **Terminal tilt 0.248° (L1, in spec):** 6 and 14 bad seams (`terminal_tilt` L1_0.248 s0, s2).
+- **FOD 0.10–0.15 mm (don't care: below the size the detector is asked to find):** 16–28 bad seams
+  per module (`fod` L1_0.1 s2, s3, s4; L2_0.15 s2, s3; 24 of them hidden after the weld on L1 s4).
+  So a chip small enough to be "don't care" at pre-weld still costs welds.
+- (`carrier_seating` L1_0.16, 48 bad seams on each of 5 seeds, is F1, already decided.)
+
+**To close.** These are spec decisions, not fixes, like F1. For each, either tighten the in-spec limit
+until its welds are good (terminal tilt), or make that size must-find at pre-weld (FOD), or accept
+it and say so in the write-up's Limitations. Sourcing the real tolerances (D1) can move all three.
+Numbers to re-check after F2's Fusion fix, which changes some of these modules.
+
+### F14–F16 — What dataset v4 (V4G) showed (30 Dec 2026)
+
+V4G: all 775 cases on `fixed` and `fixed+arm`, plus the s0 comparison, in
+`data/dataset_v4g_52643340114/`. `plan_accept` accepted s1. The two setups scan separate placements
+(each is its own pallet load), so a defect found by one and missed by the other is not evidence that
+combining scans hurt. Every cell reading, and every pre-weld busbar reading, in `fixed+arm` came
+from the fixed scan: no arm view of those stages is fine enough in X.
+
+**F14 — X in 0.05 mm steps.** A pad's or busbar's edges are parallel to the laser line, so a whole edge
+falls between the same two profiles, 0.1 mm apart. 99 % of fixed busbar X readings lay on the 0.1 mm
+grid (σ of the error 0.042 mm against a 0.2 mm tolerance). Turning the module 1° in the scanner makes
+each edge cross several profiles, so its outline is placed far inside the pitch (the slanted edge of
+ISO 12233). `coverage.FIXED_YAW_DEG`. Measured on one shifted cell and one shifted busbar, 5
+placements: worst X error 43 µm square on, under 1 µm turned. A 0.05 mm pitch gave 7 µm in the one
+placement tried and doubles the scan. No extra scan time. Real parts will do less well: this is the
+ideal sensor and perfectly straight edges (dataset 2). Task 1.5's and 2.9's coverage maps were
+computed square on; the change to what the fixed line reaches has not been recomputed.
+
+**F15 — the missing pad.** F10h's fix gave each *measured* cell an edge band (0.25 mm plus its motion)
+in which residuals are put down to that motion. In `missing_pad` L0_1_s4 rounding (F14) made every cell
+read 0.05 mm off, so the bands of the two cells beside the missing pad covered over half of the 1.5 mm
+gap and the region was dropped. Now a region is judged against one cell's band at a time.
+
+**F16 — the spinning side sweep.** Each capture takes Z, roll and pitch from ICP on the housing it sees.
+A flat wall seen square-on looks the same turned about its own normal, so nothing holds that angle. It
+usually stayed at zero, but 4 of 510 post-weld `sweep_side_y-1_200` captures turned by 1.1° to 9.3°
+(and 2 pre-busbar `sweep_side_y+1_200` by 0.35°, with no alarm). The golden capture then missed the
+plate's corners. `detect.observable` keeps only the motion the points can hold (`icp.min_observed`).
+All 6 now stay at 0°.
+
+Known cases: 9 added (F14–F16), and `known_cases/run.py` can run `fixed+arm`.
+
+**Checked end to end (30 Dec):** 21 V4G cases rerun with the same seeds and placements. Three clean
+modules (one per stage) stay clean. All 8 missed cell, yaw, busbar and pad cases are found, both
+position false rejects pass, and both side-plate false alarms are gone. Of 6 weld and spatter cases, 3
+false rejects pass, 2 misses become partial, and 1 is unchanged. These cases were picked because they
+had failed, so the weld gains may be partly luck: V5G, on all 775, gives the rates. 200 tests pass.
+
+### F17–F21 — What dataset V5G showed (30 Dec 2026)
+
+V5G reran V4G's 775 cases on both setups with F14–F16 fixed (`data/dataset_v5g_52781261519/`). All 150
+out-of-spec cell and busbar positions are found, and cell-position GRR went from 50.4 % and 39.2 % to
+0.6 %. 69 of 1,550 results are still wrong, and most of them are welds. To find out whether the scan or the
+detector was at fault, weld shapes were computed exactly, sampled with no noise and no camera, and put
+through the detector's own weld code. The errors were still there, so they were ours. No step of the
+validation had compared a weld reading with the true size: GRR covers busbar gap, cell position and
+terminal height only.
+
+**F17 — weld readings that were never calibrated.**
+
+| Reading | What was wrong | Now |
+|---|---|---|
+| Height | The median over the whole arched bead reads 84 % of the peak, so every 0.11 mm change read about 0.095. | Height along the centreline, the middle 0.3 mm. |
+| Length | Counted in 0.25 mm bins: 8.5 % or 10.6 % short, nothing between, against a 10 % limit. | Centreline height summed along the bead, over its crown: no steps. |
+| Bow | Centre = median of the melted points, which moves in steps of the point spacing. The round ends pulled the fit 8 % short. | Centroid of the cross-section, read 0.75 mm in from each end. |
+| Width | Distance between the outermost melted points: steps of one point, and 20 % too much change. | Cross-section over crown. Replaces F3's accepted limit. |
+| Path drift | A straight-line fit took part of the wander with it. | RMS of what offset and bow leave, less the scanner noise seen from one bin to the next. |
+| View | An arm end sweep runs its laser along the weld and samples across it every 0.1 mm (F14 again): a 0.11 mm bow read 0.034. | Of the views that see the whole stitch, the finest across it is used. |
+
+F3 turned down an area-based width because it read good beads 3–5 % wide and a −0.1 mm crown as +7 % width.
+Measured on the centreline crown it does neither: 0.3 % and 1 %.
+
+**F18 — simulated welds that did not match their labels.**
+- *Bead edges.* Beads were built from whole 0.05 mm grid cells, so each edge sat up to 0.05 mm inside the
+  melt, by a different amount on each side. On a flawless scan a 0.11 mm bow read anywhere from 0.07 to 0.13. The outline now
+  follows the exact edge of the melt; the centreline is within 0.0015 mm of the commanded path.
+- *Buried drops.* Spatter was landed before the beads were laid, so a drop that fell on a bead sat inside
+  it. Of the 16 V5G drops of 0.15–0.3 mm on or beside a bead, 8 stuck out by 0.013 mm or less and were
+  labelled must-find. Drops now land on the bead.
+- *Path drift's label.* The melt pool is wide against the wander and smooths it: a beam wandering 0.11 mm
+  leaves a bead wandering 0.094. The label was the beam's, the tolerance is the bead's. The label is now
+  how far the bead wanders.
+
+**Consequence.** Every weld in the simulator changes shape slightly, so V5G's post-weld results can't be
+compared case by case with later ones. Pre-busbar and pre-weld results are unaffected.
+
+**F19 — side-plate dents held to the wrong scan's error.** A dent must stand out by more than the module
+might still be out of place: half a sample of the scan that placed it. The code used the sample of the scan
+being judged. The side sweeps are coarse (0.2 mm) but are placed by the fixed pass (0.1 mm), so they were
+allowed 0.1 mm, exactly the depth of the dents they missed, with 0.001 mm of noise. They are now allowed
+0.05. Over V5G's 9,805 captures the worst placement error was 0.037 mm. That covers the fixed
+scanner and fixed + arm only; the arm alone broke this rule (F22).
+
+**F20 — drops on and beside beads.** Whatever differs from the golden bead on a bead is put down to its
+shape, because an in-spec bead may be 0.1 mm higher or 20 % wider (F6). Drops went with it, seen at their
+full 0.3 mm. A bead's shape runs along it and a drop does not, so `bead_lumps` follows the bead's own
+centreline and crown, takes the median cross-section over its length, and reports what stands above that in
+one place. Not covered: the last 0.75 mm at each end, where the shape does change along the bead.
+
+| Drop radius, on one weld through the sensor model | Fixed scanner | Arm |
+|---|---|---|
+| 0.15 mm | 2 of 60 (too few points: about 8 on the whole drop) | 60 of 60 |
+| 0.2 mm | 45 of 60 (weakest on the bead's sloping sides) | 60 of 60 |
+| 0.3 mm | 60 of 60 | 60 of 60 |
+
+No false drops in 132 scans of 11 bead shapes: good, eight at about 90 % of a tolerance, and two far out of it.
+
+**F21 — drops hanging over an edge.** Beyond a busbar's edge, a drop's points were compared with the surface
+1.5 mm down. A 0.3 mm drop read 1.8 mm tall over 0.1 mm², and the rule that removes stray edge readings
+(too deep for their size) removed it. An edge out of place, or a ray grazing one, puts a point on one face
+or the other or between them, never above the higher one. So `stands_proud` compares each point with the
+highest face near it, and a small, roughly round group at least 0.06 mm above that is a drop. "Near" is
+0.25 mm, or a diagonal step between rays plus the placement error if that is more. The first form looked one
+ray spacing out: in a close-up snapshot (0.29 mm) seven rays along a cap's edge missed the cap top beside
+them and read as debris 6 mm tall. One arm case in eight showed it; the test is
+`test_a_line_of_snapshot_rays_that_changed_face_is_not_a_drop`. A real scanner can throw spikes above an edge;
+the ideal one here does not. Check this rule again when dataset 2 adds them.
+
+**Checked on V5G's own cases, same seeds and placements.**
+
+| | V5G | Now |
+|---|---|---|
+| Weld cases that read wrong (9 fixed, 4 fixed+arm) | 0 of 13 | 12 of 13; the last is the `missing_weld` name below |
+| 0.1 mm side-plate dents, fixed+arm (3 cases) | 0 of 3 | 3 of 3 |
+| 0.3 mm drops, fixed (5 cases) | 12 of 25 | 21 of 25; the other 4 are out of its sight |
+| 0.15 and 0.3 mm drops, fixed+arm (3 cases) | 9 of 15 | 15 of 15 |
+
+No false alarms on the final code, on clean modules, parts out of place within tolerance, dents and drops.
+249 tests pass. These cases were picked because they had failed, and the same dataset was used to make the
+fixes: V6G, on all 775, gives the rates, and the held-out set (1.13) is the real test.
+
+**Still open from the same review.** Three 0.3 mm drops at the foot of a busbar's edge
+(0–0.55 mm out, down on the terminal; L5_0.3_s3 and s4) are hidden from the fixed scanner: no points on the
+drop at all. No rule can find them. The coverage map scores two of the three as looked at, so they count as
+misses. One false alarm of 0.007 mm. A −0.3 mm crown leaves no bead and is called
+`missing_weld`. The fixed scanner finds 3 of 19 drops of 0.15 mm on open surfaces; the arm finds 18.
+
+### F22 — What V6G's smoke run showed: the arm alone (30 Dec 2026)
+
+The smoke run failed 20 of 276 known cases: 18 for one cause, F19's new rule, all on the arm alone. V6G scans
+with the fixed scanner and with fixed + arm, so none of these would have reached it, but the rule is shared.
+
+**The cause.** F19 lets a module sit half a sample from where alignment put it: half a sample of the scan
+that placed it. The fixed pass samples every 0.1 mm, so 0.05. The arm's own reference sweeps sample every
+0.05, so 0.025. But a finer scan did not place the module better in proportion: the end plates of good
+modules sat about 0.03 mm out and read as thousands of defects (2,655 on one clean module). F19 was checked on
+the fixed scanner and fixed + arm only.
+
+| Placement by | Worst error in X or Y | Allowed by F19 | Allowed now |
+|---|---|---|---|
+| Fixed scanner (V5G, 775 scans) | 0.034 mm | 0.05 | 0.05 |
+| Fixed + arm (V5G, 9,030 captures) | 0.035 mm | 0.05 | 0.05 |
+| Arm alone (smoke run, 1,238 captures) | 0.041 mm | 0.025 | 0.05 |
+
+**The fix.** Never less than 0.05 (`residual.placed_tol`). Fixed and fixed + arm were allowed exactly that
+already, so their results do not change.
+
+Checked on six of the 18 cases, among them the worst (4,064 false alarms) and the clean module: 0 false alarms
+in all six, and all four defects still found. 250 tests pass. The next smoke run covers the other 12.
+
+**The two other failures** are one lifted busbar's welds, on two setups. Two of the undercuts they are scored
+on are 0.0499 mm deep, inside the 0.05 limit. They used to read 0.062–0.076 and were reported, and that was the
+accepted result. They now read inside the limit and are not. The accepted counts were wrong and are corrected.
+
+13 cases came out better than accepted, 9 on the fixed scanner and 4 on the arm, after the 1° turn and
+F17–F20. Their accepted values are raised so they can't slip back.
+
+**Still open.** The arm alone places the module 0.012–0.016 mm too far toward −X on average, up to 0.036,
+before the busbars and before welding; after welding, where it also sweeps along Y, it does not. The fixed
+scanner had the same error (0.025 mm) until its 1° turn (F14). Its two reference sweeps run square to the
+module, so the same turn should remove it. That is a view-plan change, for the Phase 3 lane.
