@@ -5,8 +5,8 @@
     python cloud/github/checks.py get [RUN_ID]               # here: -> data/checks_<run id>/{fixed,fixed_arm,arm}/
     python cloud/github/checks.py run I/N                    # on GitHub: the I-th of N shares, into out/
 
-`start` sends the difference between the files here and `main` on GitHub, under defectgen/ and in this
-script, with the run. The practice exam's modules can be run too, the exam's cannot (see exam_cases).
+`start` sends the difference between the files here and `main` on GitHub, under defectgen/, in this
+script and in the arm's plans, with the run. The practice exam's modules can be run too, the exam's cannot (see exam_cases).
 Anyone can read it there, like everything else in a public repository.
 `--known` runs every known case too (defectgen/known_cases), and `get` judges them.
 A check is for trying things out. It never stands in for the smoke run, which tests what was committed.
@@ -21,10 +21,11 @@ import sys
 from pathlib import Path
 
 MACHINES = 16                                               # as max-parallel in the workflows
-SECONDS = {"fixed": 35, "fixed+arm": 165, "arm": 250}       # mean per case, V6G and its smoke run
+SECONDS = {"fixed": 33, "fixed+arm": 280, "arm": 280}       # mean per case; fixed+arm after welding takes 570 (F32)
 TESTS = 540                                                 # seconds to allow for defectgen's tests, on machine 0
-KNOWN = {"fixed": 2, "fixed+arm": 1, "arm": 13}              # shares of the known cases, as in a smoke run (plan.py)
-SENT = ["defectgen", "cloud/github/checks.py"]
+KNOWN = {"fixed": 2, "fixed+arm": 4, "arm": 10}              # shares of the known cases, as in a smoke run (plan.py)
+SENT = ["defectgen", "cloud/github/checks.py",      # and the arm plans, without their coverage maps (1 MB each):
+        ":(glob)cloud/github/plans/**/*.plan.json"]     # those only sort missed defects into seen and not seen
 PLANS = {"fixed": "data/plan29/s1/arm_fixed", "fixed+arm": "data/plan29/s1/arm_fixed", "arm": None}   # None: 1.5's
 
 

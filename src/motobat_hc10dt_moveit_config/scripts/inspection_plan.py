@@ -13,6 +13,9 @@ Minimum-time inspection plan (task 2.9). Runs in the project venv (defectgen, sc
         --reach data/reach/cand_A/reach.json --cache ../MotoBat/data/coverage/cache --out data/plan29
     # 4. (for the dataset) which patches each written plan covers, for dataset.SetupCoverage
     python src/motobat_hc10dt_moveit_config/scripts/inspection_plan.py patches data/plan29/s1/arm_fixed
+    # 5. (1 Jan 2027, fixlist F31) seven more passes after welding, with the camera on the other side;
+    #    then step 2 on the plan itself with --plan, and step 4 again
+    python src/motobat_hc10dt_moveit_config/scripts/inspection_plan.py both-sides data/plan29/s1/arm_fixed
 
 What 1.5 did (coverage.py): greedy set cover over 113 candidate views, by coverage gained per
 second, each capture charged an assumed 1.5 s move, no reach limit. What this changes:
@@ -281,6 +284,52 @@ def cmd_select(a):
     print(f'\nwrote {a.out}/arm, {a.out}/arm_fixed, {a.out}/report.json')
 
 
+# Every sweep of the 2.9 plan has the laser on the same side of the camera, so the 7 mm deep slot beside
+# each terminal and the foot of each busbar's end stay hidden from all of them. These see most of it from
+# the other side: the two terminal rows flown backwards, and five places across the module (x, mm, and
+# which way). Chosen greedily by weld drops seen per pass, among those the arm reaches from base A
+# (fixlist F32): hidden drops 1.42 -> 0.47 %. They only look for drops (`"measures": false`): the welds
+# read worse from them than from the passes the plan already had.
+BOTH_SIDES = {'rows': (-57.5, 57.5), 'across': ((-126, True), (-42, True), (42, True), (112, False), (126, True))}
+
+
+def cmd_both_sides(a):
+    """Add the BOTH_SIDES passes to a written post-weld plan. Safe to run twice."""
+    from defectgen import coverage as C
+    from defectgen.config import load
+    from defectgen.scan import load_params
+    cfg, sw = load(), C.load_coverage_params()['candidates']['sweep']
+    p, m = load_params()[0]['profilometer'], sw['margin']
+    ref, pitch, speed = p['reference_distance'], p['profile_pitch'], 100.0
+
+    def sweep(name, start, along, length, back):
+        pose = C.sweep_pose(start, along, [0, 0, -1], ref)
+        if back:        # the same line the other way: the head turned 180 deg about its viewing axis
+            pose[:3, 3] += length * pose[:3, 1]
+            pose[:3, :2] *= -1
+            name += '_back'
+        v = C.View(f'{name}_{speed:.0f}', 'profilometer', 'sweep', pose, length, speed, pitch)
+        return {**v.to_json(), 'seconds': ASSUMED_MOVE + length / speed,
+                'capture_s': (length + 2 * RUN_UP) / speed, 'geometry': name, 'measures': False}
+    new = [sweep(f'sweep_x_y{y:+g}_r+0', [-cfg.module_l / 2 - m, y, cfg.z_terminal_top], [1, 0, 0],
+                 cfg.module_l + 2 * m, True) for y in BOTH_SIDES['rows']]
+    new += [sweep(f'sweep_y_x{x:+g}_r+0', [x, -cfg.module_w / 2 - m, cfg.z_terminal_top], [0, 1, 0],
+                  cfg.module_w + 2 * m, back) for x, back in BOTH_SIDES['across']]
+    for d in a.plans:
+        f = d / 'post_weld.plan.json'
+        plan = json.loads(f.read_text())
+        have = {v['id'] for v in plan['views']}
+        add = [v for v in new if v['id'] not in have]
+        plan['views'] += add
+        for v in plan['views']:
+            if v['id'] in {n['id'] for n in new}:
+                v['measures'] = False
+        if add:
+            plan['note'] += '. Plus seven passes from the other side (both-sides, fixlist F32)'
+        f.write_text(json.dumps(plan, indent=1))
+        print(f"{f}: {len(add)} passes added, {len(plan['views'])} views")
+
+
 def cmd_patches(a):
     """<stage>.patches.npz beside each written plan, in coverage.run_stage's format, so
     dataset.SetupCoverage can tell `not_covered` from a miss for these plans: per class and
@@ -292,7 +341,7 @@ def cmd_patches(a):
     q, cfg = C.load_coverage_params(), load()
     sensors, _ = load_params()
     fine_pitch = sensors['profilometer']['profile_pitch']
-    for stage in STAGES:
+    for stage in a.stages:
         ref, el, reqs = setup_stage(stage, q, cfg)
         cache = a.cache_local / f'{stage}_{C._cache_key(stage, q, el)}'
         fine = {v.id: v for v in C.candidates(cfg, q) if not v.speed}
@@ -310,6 +359,9 @@ def cmd_patches(a):
         for d in a.plans:
             views = json.loads((d / f'{stage}.plan.json').read_text())['views']
             geo = [v.get('geometry', v['id']) for v in views]
+            for v, g in zip(views, geo):        # a pass that was never a candidate (both-sides)
+                if g not in fine:
+                    fine[g] = C.View(g, v['sensor'], v['kind'], np.array(v['pose_mm']), v['length_mm'], None, fine_pitch)
             n = C.evaluate_views([fine[g] for g in geo], el, ref.scene, q, cache,
                                  q['candidates']['sweep']['cast_pitch'])
             ok = [np.zeros(len(r.elements), bool) for r in reqs]
@@ -350,8 +402,11 @@ def main():
     t = sub.add_parser('patches')
     t.add_argument('plans', type=Path, nargs='+', help='folders of <stage>.plan.json written by select')
     t.add_argument('--cache-local', type=Path, default=Path('data/plan29/cache'))
+    t.add_argument('--stages', nargs='+', choices=STAGES, default=STAGES)
+    b = sub.add_parser('both-sides')
+    b.add_argument('plans', type=Path, nargs='+', help='folders with a post_weld.plan.json')
     a = ap.parse_args()
-    {'candidates': cmd_candidates, 'select': cmd_select, 'patches': cmd_patches}[a.cmd](a)
+    {'candidates': cmd_candidates, 'select': cmd_select, 'patches': cmd_patches, 'both-sides': cmd_both_sides}[a.cmd](a)
 
 
 if __name__ == '__main__':

@@ -251,6 +251,44 @@ def test_a_resume_refuses_cases_scanned_from_another_plan(tmp_path):
     assert ds.plan_stamp("fixed", "pre_busbar", v4) is None
 
 
+def test_scoring_again_keeps_what_it_does_not_work_out(tmp_path):
+    """A second look's first readings were dropped by `--rescore` (1 Jan 2027)."""
+    from dataclasses import asdict
+
+    import defectgen.dataset as ds
+
+    r = Recipe("pod", "fod", "fod", "pre_busbar", "presence", 0.4, 1, "L4_0.4_s0", {}, "must_find")
+    d = tmp_path / "pod" / "fod" / r.name
+    d.mkdir(parents=True)
+    kept = {"measured": 0.1, "second_look": {"result": "NOK"}, "seconds": 9.0, "fixture": {"yaw_deg": 0.0},
+            "plan": {"folder": str(_plan_folder(tmp_path, "p", [])), "sha": "x"}}
+    (d / "case.json").write_text(json.dumps(asdict(r)))
+    (d / "labels.json").write_text(json.dumps({"defects": []}))
+    (d / "fixed+arm.score.json").write_text(json.dumps({"outcome": "old", **kept}))
+    (d / "fixed+arm.report.json").write_text(json.dumps(
+        {"result": "OK", "findings": [], "measurements": {}, "uncovered": {}, "stage": "pre_busbar"}))
+    (tmp_path / "pod" / "index.jsonl").write_text(json.dumps(
+        {"family": "fod", "name": r.name, "setups": {"fixed+arm": {"outcome": "old"}}}) + "\n")
+    assert ds.rescore(tmp_path, "pod") == 1
+    again = json.loads((d / "fixed+arm.score.json").read_text())
+    assert again["outcome"] != "old" and {k: again[k] for k in kept} == kept
+
+
+def test_the_plan_after_welding_sees_each_terminal_row_from_both_sides():
+    """With the camera always on one side, the slot beside each terminal hid 1.4 % of weld drops
+    from every pass; seven passes look from the other side, and only look (fixlist F32)."""
+    from pathlib import Path
+
+    folder = Path(__file__).resolve().parents[2] / "cloud" / "github" / "plans" / "s1"
+    views = json.loads((folder / "post_weld.plan.json").read_text())["views"]
+    assert len({v["id"] for v in views}) == len(views) == 19
+    down = [(np.array(v["pose_mm"])) for v in views if v["kind"] == "sweep" and np.array(v["pose_mm"])[2, 2] < -0.99]
+    for row in (-57.5, 57.5):                            # the laser line is 64 mm wide and more
+        assert {round(p[0, 1]) for p in down if abs(p[0, 1]) > 0.99 and abs(p[1, 3] - row) < 20} == {-1, 1}
+    assert {round(p[1, 1]) for p in down if abs(p[1, 1]) > 0.99} == {-1, 1}
+    assert [v["id"] for v in views if not v.get("measures", True)] == [v["id"] for v in views[12:]]
+
+
 def _look_report(findings, borderline):
     from defectgen.detect import DefectReport, Finding
 

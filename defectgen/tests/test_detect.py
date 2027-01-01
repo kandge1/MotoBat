@@ -1145,6 +1145,47 @@ def test_a_lump_the_finer_scan_has_nothing_at_is_noise():
     assert _lumps_of_two_scans(finer_sees_it=False)[0] == []
 
 
+def test_an_aligned_copy_of_a_scan_on_disk_stays_on_disk(tmp_path):
+    """In memory, the aligned copies of a 20-scan module took detection past 9 GB (fixlist F32). A second
+    look aligns the same scan again, while the first copy may still be open."""
+    pts = np.random.default_rng(0).normal(0, 100, (5000, 3))
+    np.save(tmp_path / "a.points.npy", pts)
+    grid, poses = (50, 100), np.eye(4)[None]
+    cap = lambda p: Capture("profilometer", p, np.arange(5000), grid, poses, {}, name="a")
+    t = looking_down(3.0, 2.0, 1.0)
+    want, scan = cap(pts).transformed(t), cap(np.load(tmp_path / "a.points.npy", mmap_mode="r"))
+    first, again = scan.transformed(t), scan.transformed(t)
+    assert type(want.points) is np.ndarray and isinstance(first.points, np.memmap)
+    assert np.array_equal(first.points, want.points) and np.array_equal(again.points, want.points)
+    assert first.points.filename != again.points.filename and np.array_equal(scan.points, pts)
+
+
+def test_a_pass_that_only_looks_finds_drops_and_measures_nothing(parts, refs):
+    """The passes flown for the slots beside the terminals hold the most points on every weld, so the
+    welds were read from them, and worse: 0.16 mm of width read 0.187 (fixlist F32)."""
+    from defectgen.plan import Particle
+
+    def drop(plan, rng):
+        seam = max((s for s in plan.seams if s.busbar_index == 1), key=lambda s: s.centre[0])
+        p = Particle(centre=seam.centre + [0.0, 3.5, 0.0], radius=0.25, kind="spatter")
+        plan.particles.append(p)
+        plan.record("spatter", 0.25, p.centre, particle=p)
+
+    plan = injected_plan("post_weld", CFG, 0, [drop], parts)
+    at = plan.particles[-1].centre
+    groups = {g: m for g, m in realise_groups(plan, parts).items() if g not in without_groups("post_weld")}
+    short = sweep(groups, length=at[0] - 3.0 + 85.0)                      # ends before the drop
+    start = looking_down(-85.0, CFG.terminal_y, CFG.z_terminal_top + 245.0)
+    look = Capture.from_scan(line_scan(Scene.from_groups(groups), "profilometer", start, 170.0, seed=1, speed=50.0, rate=1000.0), "look")
+    look.settings["look_only"] = True                                     # without it, the welds are read from `look`
+    r = detect([short, look], "post_weld", refs("post_weld"))
+    read_from = {s["capture"] for s in r.measurements["seams"].values()} | \
+        {b["capture"] for b in r.measurements["busbars"].values() if "capture" in b}
+    assert read_from == {"prof"}
+    near = [f for f in r.findings if np.hypot(*(np.array(f.location)[:2] - at[:2])) < 1.0]
+    assert [(f.cls, f.capture) for f in near] == [("spatter", "look")]
+
+
 def test_a_small_shift_counts_in_a_turned_scan():
     """Half a sample was the rule for all. A cell 0.045 mm toward its side plate then stayed put in
     the module as measured, and the sheet it had pushed out read as 108 specks of dirt (fixlist F29)."""

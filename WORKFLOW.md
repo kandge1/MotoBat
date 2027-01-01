@@ -567,6 +567,10 @@ mb-venv && PYTHONPATH=$PWD/defectgen/src OMP_NUM_THREADS=2 systemd-run --user --
 ROS_DOMAIN_ID=45 systemd-run --user --scope -q -p MemoryMax=2G /usr/bin/python3 \
     src/motobat_hc10dt_moveit_config/scripts/view_reach.py --coverage data/plan29/s1/arm_fixed \
     --base 0 0.30 1.10 --mount ceiling --pad 0.10 --conveyor-lift 0.05 --plan --out data/reach/p29_s1_fixed
+# Step 4b, venv: seven more passes after welding, from the other side, that only look for drops (fixlist F32).
+# Not chosen by step 3. Do it after every `select`, for arm_fixed only, then step 5 again.
+mb-venv && PYTHONPATH=$PWD/defectgen/src python src/motobat_hc10dt_moveit_config/scripts/inspection_plan.py \
+    both-sides data/plan29/s1/arm_fixed
 # Step 5, venv: the coverage maps the dataset needs beside each plan (<stage>.patches.npz)
 mb-venv && PYTHONPATH=$PWD/defectgen/src python src/motobat_hc10dt_moveit_config/scripts/inspection_plan.py \
     patches data/plan29/s0/arm_fixed data/plan29/s1/arm_fixed

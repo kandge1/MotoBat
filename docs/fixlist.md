@@ -1201,4 +1201,49 @@ right. Four modules were given a second look.
 
 **Still open: drops no scan reaches.** Beside each terminal the carrier leaves a slot about 1 mm wide and 7 mm deep, and a
 busbar's end throws a 0.6 mm shadow. By the generator's spread of drops about the welds, 1.4 % land where fixed + arm
-can't see them.
+can't see them. F32 halves that.
+
+### F32 — Seven passes from the other side (1 Jan 2027)
+
+**What is hidden.** Every downward pass of the arm flew with the laser on the same side of the camera, so the slot beside
+each terminal and the foot of each busbar's end stayed in shadow in all of them. More passes that look from the other side
+were worked out with the coverage model. The arm's planner flew them from the current base position, moves between them included:
+
+| Extra passes after welding | Hidden drops, coverage model | Arm time after welding |
+|---|---|---|
+| none | 1.42 % | 52 s |
+| 2: along each terminal row, flown backwards | 0.98 % | 65 s |
+| **7: those, and 5 across the rows, looking along the slots** | **0.47 %** | **79 s** |
+| 12: those, and 5 more across | 0.30 % | 91 s |
+
+Seven were added to `s1` (`inspection_plan.py both-sides`), 19 passes after welding in all. A second estimate, 40,000 drops
+each tested ray by ray, gives 1.43 % before and 0.64 % after. The arm can't fly most passes across the rows (19 of 25 places)
+with the camera on the one side, but can fly all of them with it on the other. No joint needs more than 46 % of its speed limit.
+
+**What they changed.** The 255 post-weld modules of V7G were run again with the new plan: the same verdict on every one, no
+false alarm, and the same 72 of 75 drops. Of the three still missed, one is hidden from the new passes too, and two are seen
+but too small a patch for the detector's size rules. On a module with 90 drops, all in places the old passes could not see, the
+old plan found none and the new one 21, of 40 that it sees clearly. So the passes bring the points, and the detector does not
+yet use half of them.
+
+**The welds read worse from them.** The detector reads each weld from the finest scan, and among equals from the one with
+the most points on it. That became the two new row passes, for all 12,240 welds. From there a bead's width reads too
+large: one of 0.16 mm, where 0.20 is the limit, read 0.1869 (V7G: 0.1640), and 0.1870 rejects. No verdict changed, but
+4,000 new modules would have had good ones rejected.
+
+**The fix.** The new passes only look (`"measures": false` in the plan, `looks_only` in the detector). They search for drops
+and for anything left over, and neither place the module nor measure a part. On that module all 637 readings are
+V7G's again, to 3e-8. In 163 post-weld modules on GitHub (run with the small-drop rule below as well) no weld reading
+moved by more than 1 % of its limit. Two runs of the same code differ about as much: GitHub's machines have different processors.
+
+**Memory.** With 20 scans the detector held 3 GB of aligned copies and went past 9 GB. A scan that is mapped from disk
+now keeps its aligned copy there too: 7.0 GB at the peak, the same readings. GitHub's machines have 16 GB.
+
+**Time.** A post-weld module takes 2.5 times as long to scan and judge in the simulation: 567 s against 223 s on GitHub.
+The known cases are split over the machines anew for that.
+
+**Still open: drops that are seen and refused.** A rule for them has been tried in a copy of the detector, not in this one: a small patch
+counts as a drop if it is about as long as it is wide, level, and at a height no face near it has. It finds both drops missed
+above (143 of 146 on those 163 modules, before 141), with no false alarm on 121 good modules and no known case worse. On the module with 90
+hidden drops it finds 36 of the 40 in clear view. A real sensor can read heights in between at a step, which the simulated one never does, so this
+rule needs a check on real scans.

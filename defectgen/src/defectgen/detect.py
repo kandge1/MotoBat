@@ -45,6 +45,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import tempfile
 import time
 import warnings
 from dataclasses import asdict, dataclass, field, replace
@@ -116,8 +117,14 @@ class Capture:
         return cls.from_scan(ScanResult.load(path), name=Path(path).stem)
 
     def transformed(self, t: np.ndarray) -> "Capture":
-        """The same capture with a rigid transform applied to points and poses."""
+        """The same capture with a rigid transform applied to points and poses. Points mapped from a
+        file stay so: the aligned copies of a 20-scan module, 3 GB, took detection past 9 GB."""
         pts = self.points @ t[:3, :3].T + t[:3, 3]
+        if isinstance(self.points, np.memmap) and self.points.filename:
+            # A new file each time: a second look aligns the same scan again.
+            with tempfile.NamedTemporaryFile(dir=Path(self.points.filename).parent, suffix=".npy", delete=False) as f:
+                np.save(f, pts)
+            pts = np.load(f.name, mmap_mode="r")
         return Capture(self.sensor, pts, self.index, self.grid, t @ self.poses, self.settings,
                        self.signal, self.params_hash, self.name, self.source)
 
@@ -294,6 +301,16 @@ DATUM_MATERIALS = ("aluminium_cast", "aluminium_sheet")
 DATUM_FLAT = 0.004
 # in a capture's name: the same pass flown again, for a second look (dataset.second_look)
 AGAIN = "~"
+
+
+def looks_only(cap: "Capture") -> bool:
+    """A pass the plan flew only to look for drops (`"measures": false` on its view). It sees
+    the corners the other passes leave in shadow, so its residuals and lumps count, but it
+    neither places the module nor measures a part. The passes down the terminal rows from the
+    other side hold the most points on every weld, so each weld was read from them, and a bead
+    0.16 mm too wide read 0.187, where the limit is 0.20 and 0.187 rejects (fixlist F32)."""
+    return bool(cap.settings.get("look_only"))
+
 # most times a face's plane picks its points again (`measure_face`)
 PLANE_ROUNDS = 8
 
@@ -1928,7 +1945,8 @@ class Detector:
                 del gold
                 _trim()
             if len(captures) > 1:
-                joint = joint_datum({captures[ci].name: f[1].get("strips", []) for ci, f in fits.items()}, self.p)
+                joint = joint_datum({captures[ci].name: f[1].get("strips", []) for ci, f in fits.items()
+                                     if not looks_only(captures[ci])}, self.p)
         for ci in range(len(captures)):
             cap = captures[ci]
             info: dict = {"name": cap.name, "sensor": cap.sensor, "params_hash": cap.params_hash,
@@ -1978,13 +1996,14 @@ class Detector:
         # where it was designed to where it was measured.
         self._motions, self._bead_motions, self._shape_read = {}, {}, set()
         self._borderline: list[dict] = []
+        reading = [x for x in per if not looks_only(x[0])]
         if self.stage == "pre_busbar":
-            self._terminals_and_cells(per, findings, measurements, uncovered)
+            self._terminals_and_cells(reading, findings, measurements, uncovered)
         else:
-            self._busbars(per, findings, measurements, uncovered)
-            self._carrier(per, findings, measurements)
+            self._busbars(reading, findings, measurements, uncovered)
+            self._carrier(reading, findings, measurements)
             if self.stage == "post_weld":
-                self._seams(per, findings, measurements, uncovered)
+                self._seams(reading, findings, measurements, uncovered)
 
         # Residuals against the module as measured: what is left is what no
         # feature measurement accounts for.

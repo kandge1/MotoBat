@@ -504,7 +504,10 @@ def _fly(scene: Scene, v: dict, seed: int, name: str | None = None, shift=(0.0, 
         # A plan sweep flown fast (coverage.yaml fast_speed) carries its speed and rate.
         r = line_scan(scene, v["sensor"], pose, v["length_mm"], seed=seed,
                       speed=v.get("speed_mm_s"), rate=v.get("rate_hz"))
-    return Capture.from_scan(r, name=name or v["id"])
+    cap = Capture.from_scan(r, name=name or v["id"])
+    if not v.get("measures", True):
+        cap.settings["look_only"] = True
+    return cap
 
 
 SECOND_LOOK = 2             # A  times a pass is flown again: with the first, three readings to average
@@ -871,7 +874,7 @@ def rescore(root: Path, tier: str, cover: SetupCoverage | None = None) -> int:
             cover = covers[folder]
             sc = score(report, labels, r,
                        seen=lambda lab, setup=setup, cover=cover: cover.seen(r.stage, setup, lab["cls"], lab["bounds"]))
-            sc.update({k: old[k] for k in ("measured", "seconds", "fixture", "plan") if k in old})
+            sc.update({k: old[k] for k in ("measured", "second_look", "seconds", "fixture", "plan") if k in old})
             (d / f"{setup}.score.json").write_text(json.dumps(sc, indent=1))
             row["setups"][setup] = {k: sc[k] for k in INDEX_KEYS}
         lines.append(json.dumps(row))
