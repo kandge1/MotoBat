@@ -77,12 +77,14 @@ def ge(a, b):
 # -- the safety functions -----------------------------------------------------------------------------
 CYCLE_S = 55.8                                    # line cycle (3.7): the laser enable switches once a module
 D_OP, H_OP = 365, 24                              # A: a line running round the clock (the guide's example: 220, 16)
+WELDS = 24                                        # at S4b the enable falls at each move to the next weld, 24 times a module
 CONTACTOR_B10D = 2.6e6                            # the guide's example contactor (manufacturer's figure there)
 
 
 def functions():
     per_h = 3600.0 / CYCLE_S
     m = mttfd_from_b10d(CONTACTOR_B10D, D_OP, H_OP, per_h)
+    worn = mttfd_from_b10d(CONTACTOR_B10D, D_OP, H_OP, WELDS * per_h)
     contactors = dict(name='two safety contactors, contacts read back (EDM)', pl='e' if m >= 30 else 'd',
                       pfhd=None, src=f'Cat. 4: B10d {CONTACTOR_B10D:.1e} (guide example), {per_h:.0f} switchings/h, '
                                      f'{D_OP} d x {H_OP} h -> MTTFd {m:.0f} y ({mttfd_range(m)}), DC 99 % (positively '
@@ -92,6 +94,9 @@ def functions():
     hc10dt = dict(name='HC10DT controller safety unit (stop)', pl='d', pfhd=None, src='Yaskawa HC10DT brochure: Cat. 3 PL d')
     gp25 = dict(name='GP25 controller safety unit (weld-zone standstill)', pl='d', pfhd=None,
                 src='A: same FSU rating as the HC10DT controller')
+    enable = dict(name="the laser source's own safe enable input (no contacts)", pl='e', pfhd=None,
+                  src=f'requirement (A): Cat. 4 / PL e, driven by the Flexi Soft\'s electronic outputs; no laser chosen. Contactors '
+                      f'would switch {WELDS} times a module here: MTTFd {worn:.1f} y ({mttfd_range(worn)})')
     door = dict(name='guard-locking switch, laser cell door', pl='e', pfhd=None,
                 src='requirement (A): a Cat. 4 / PL e guard-locking device; no product chosen')
     shutters = dict(name='laser-rated pallet shutters, closed positions (2 x dual channel)', pl='e', pfhd=None,
@@ -110,12 +115,16 @@ def functions():
              risk=[('S2', 'F1', 'P2', 'the door is opened for maintenance only; shutters cycle with the line but '
                                      'nobody stands at them (the line is fenced)'),
                    ('S2', 'F2', 'P2', 'if people worked at the shutters')],
-             chain=[door, shutters, gp25, flexi, contactors],
-             note='3.5b\'s logic in a Flexi Soft; the laser source\'s enable broken by two contactors'),
+             chain=[door, shutters, gp25, flexi, enable],
+             note='3.5b\'s logic in a Flexi Soft; the enable follows the robot\'s standstill, 24 times a module'),
         dict(name='SF2b: the same with the beam kept in by the enclosure alone (the GP25\'s pose not a safety input)',
              risk=[('S2', 'F1', 'P2', 'as SF2')],
              chain=[door, shutters, flexi, contactors],
              note='the guard must then be rated to contain the beam on its own (IEC 60825-4); not sized here'),
+        dict(name='SF2c: the GP25 moves only with the door locked, and the door opens only once it stands (1 Jan 2027)',
+             risk=[('S2', 'F1', 'P2', 'the door is opened for maintenance only')],
+             chain=[door, flexi, gp25],
+             note='the same logic: the robot\'s permission to move, and its standstill before the lock lets go'),
         dict(name='SF3: S1b laser emission only with the cell closed and the work in the press (1 Jan 2027)',
              risk=[('S2', 'F1', 'P2', 'the doors are opened for maintenance only: the side plates are loaded from outside, '
                                      'through channels that are light-tight by their shape'),

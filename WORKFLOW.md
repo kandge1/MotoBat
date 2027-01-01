@@ -624,7 +624,7 @@ python3 tools/station.py s1b --interlock          # ... then e-stop, door, press
 python3 tools/station.py s2 --stage pre_busbar    # the fixed gate: scan + detect a module, scored (venv)
 python3 tools/station.py s3b --scan               # flight, then scan + detect through S3b's plan (~5 min, 8 GB)
 python3 tools/station.py s4a                      # busbar carrier
-python3 tools/station.py s4b --interlock          # the welds (beam drawn in RViz), then the laser interlock check
+python3 tools/station.py s4b --interlock          # the welds, then e-stop, guard breach and door request in mid-job, and the logic check (~2.5 min)
 python3 tools/station.py s5                       # CMC and cover
 python3 tools/station.py line --pallets 2         # all eight stops, pallets indexed through (assembly only)
 #   --no-rviz headless   --repeat N   --mem 10G   --domain 77   (python3 tools/station.py -h for all)
@@ -696,7 +696,7 @@ ros2 run motobat_coordination decision_check.py              # --credit data/dec
 ros2 run motobat_safety ssm_design.py --cell s3a --plot data/safety/ssm_design.png   # scanner fields
 ros2 run motobat_safety ssm_sim.py --reach data/reach/p29_s1_fixed_band/reach.json --plot data/safety/ssm_sim.png
 ros2 run motobat_safety laser_interlock.py                   # laser door/shutter logic of S4b and S1b, all event sequences
-ros2 run motobat_safety interlock_live.py                    # S1b's, on the running station (stations:=s1b jobs:=true)
+ros2 run motobat_safety interlock_live.py s1b                # the same on the running station (stations:=s1b jobs:=true); also s4b
 ros2 topic pub --once -w 1 /s1b/safety_event std_msgs/msg/String "{data: estop_press}"   # by hand; then estop_release, reset
 ros2 topic pub --once -w 1 /s1b/load_plates std_msgs/msg/Int32 "{data: 100}"             # a person loads 100 side plates a side from outside
 ~/motobat/venv/bin/python analysis/s1b_check.py             # S1b: nothing overlaps; laser light out of the plate channels (~30 s)

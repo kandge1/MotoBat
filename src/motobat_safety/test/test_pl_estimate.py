@@ -30,6 +30,17 @@ def test_s1b_has_no_part_below_pl_e_but_too_many_for_the_simplified_method():
     assert 4e-8 < r['budget_for_unknown']['e'] - 2.47e-8 < 5e-8
 
 
+def test_s4b_contactors_would_wear_out_so_the_enable_has_no_contacts():
+    per_h = 3600 / P.CYCLE_S
+    assert P.mttfd_range(P.mttfd_from_b10d(P.CONTACTOR_B10D, P.D_OP, P.H_OP, per_h)) == 'high'                # once a module: fine (S1b)
+    assert P.mttfd_range(P.mttfd_from_b10d(P.CONTACTOR_B10D, P.D_OP, P.H_OP, 24 * per_h)) == 'not acceptable'  # at every weld: not
+    by = {f['name'].split(':')[0]: f for f in P.functions()}
+    assert not any('contactor' in s['name'] for s in by['SF2']['chain'])
+    for name in ('SF2', 'SF2c'):
+        r = P.assess(by[name])
+        assert r['risk'][0]['PLr'] == 'd' and r['risk'][0]['meets_simplified']
+
+
 def test_pfhd_bands_and_risk_graph():
     assert P.pl_of_pfhd(2.47e-8) == 'e'          # the guide's Cat. 4 contactor subsystem, PL e
     assert P.pl_of_pfhd(8.0e-8 + 1.07e-9) == 'e'

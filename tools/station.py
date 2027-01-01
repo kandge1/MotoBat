@@ -14,8 +14,8 @@
     s3a/b/c   HC10DT         inspection flight, pre-busbar / pre-weld /   the flight; --scan: scan a module
                              post-weld                                    through that plan and detect
     s4a       GP4            places the busbar carrier                    the placement job
-    s4b       GP25           laser welds 24 seams in the enclosure        the weld job; --interlock: the
-                                                                          laser safety logic (3.5b)
+    s4b       GP25           laser welds 24 seams in the enclosure        the weld job; --interlock: its
+                                                                          laser safety, live and as logic (3.5b)
     s5        GP4            places the CMC and the cover                 the placement job
     line      all eight      pallets through every station (line_cycle)   the line cycle against the takt
 
@@ -44,7 +44,7 @@ Examples
     python3 tools/station.py s1b --interlock          # ... then e-stop, door and press failure in mid-weld
     python3 tools/station.py s2 --stage pre_weld      # the gate's scan + detection, scored
     python3 tools/station.py s3b --scan               # scan + detect through S3b's plan (~5 min)
-    python3 tools/station.py s4b --interlock          # weld job, then the interlock check
+    python3 tools/station.py s4b --interlock          # weld job, then e-stop, guard breach and door request in mid-job
     python3 tools/station.py line --pallets 2         # the whole line (assembly; no scanning)
 """
 import argparse
@@ -226,7 +226,7 @@ def robot_station(a, out):
     rclpy.try_shutdown()
     verdict = f'{st}: station job {"OK" if ok_all else "FAILED"}'
     if st in ('s1b', 's4b') and a.interlock:
-        rc = run(['ros2', 'run', 'motobat_safety', 'interlock_live.py'], a.mem, log=out / 'interlock_live.log') if st == 's1b' else 0
+        rc = run(['ros2', 'run', 'motobat_safety', 'interlock_live.py', st], a.mem, log=out / 'interlock_live.log')
         rc |= run(['ros2', 'run', 'motobat_safety', 'laser_interlock.py', st], a.mem, log=out / 'interlock.log')
         ok_all &= rc == 0
         verdict += f'; interlock check {"PASS" if rc == 0 else "FAIL"}'

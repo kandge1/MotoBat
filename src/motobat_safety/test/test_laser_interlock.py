@@ -37,12 +37,20 @@ def test_single_channel_design_fails_the_same_check(found):
 
 def test_design_without_the_restart_lockout_fails_the_same_check(found):
     _, r = found
-    assert r['no_lockout'].bad[1] == ['no reset and new request since the last trip']
+    assert r['no_lockout'].bad[1] == ['laser on with no reset and new request since the last trip']
+
+
+def test_a_lock_that_ignores_the_robot_fails_the_same_check(found):
+    cell, r = found
+    if cell is LI.S4B:
+        assert r['no_still'].bad[1] == ['door unlocked while the robot moves']
+    else:
+        assert 'no_still' not in r             # no robot at S1b
 
 
 def welding(cell=LI.S1B):
     il = LI.Interlock(cell)
-    assert il.do('reset', 'shutters_close', 'clamp', *(('press_closes', 'plates_on') if cell is LI.S1B else ('robot_holds',)), 'request_on')
+    assert il.do('reset', 'shutters_close', 'clamp', *(('press_closes', 'plates_on') if cell is LI.S1B else ('robot_moves', 'robot_holds')), 'request_on')
     assert il.laser
     return il
 
@@ -79,6 +87,28 @@ def test_losing_the_press_or_a_plate_stops_the_laser_in_the_same_scan():
         il = welding()
         il.do(event)
         assert not il.laser
+
+
+def test_a_door_asked_for_between_two_welds_waits_until_the_robot_stands():
+    il = welding(LI.S4B)
+    il.do('door_unlock_request')
+    il.do('request_off', 'robot_moves')
+    il.wait(10)
+    assert not il.laser and il.s.lock          # the laser has long been off, but the arm is on its way
+    il.do('robot_parks')
+    assert not il.s.lock and not il.motion     # now it opens, and the robot may not start
+    assert not il.do('robot_moves')
+
+
+@pytest.mark.parametrize('event', ['estop_press', 'guard_breach'])
+def test_a_trip_takes_the_robots_permission_until_a_reset(event):
+    il = welding(LI.S4B)
+    il.do('request_off', 'robot_moves', event)
+    assert not il.motion
+    il.do('estop_release', 'guard_repaired', 'robot_parks')
+    assert not il.motion
+    il.do('reset')
+    assert il.motion and not il.laser
 
 
 def test_what_cannot_happen_is_refused():

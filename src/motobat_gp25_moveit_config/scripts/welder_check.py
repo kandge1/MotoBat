@@ -73,37 +73,37 @@ def wrist_load():
 HOLDS = [(k, +1) for k in range(12)] + [(k, -1) for k in reversed(range(12))]   # a snake: one row out, one back
 
 
-def run_welds(n, x0, top, dwell_s=DWELL_S, log=print, hold=False, on_hold=None):
-    """The 24 weld holds and home, executed. hold=True also waits dwell_s at each hold in real time (the
-    line's station server: the arm really stands still while the scanner draws). on_hold(i, p, laser_on)
-    is called around each hold's dwell (i = 0..23, p = the weld point in world, m): the station server
-    draws the beam with it (3 Dec). Returns (ok, motion s, dwell s, OMPL fallbacks, worst focus error mm,
-    moves). (Moved out of main(), 29 Nov.)"""
-    total, ompl, worst_mm, ok, moves = 0.0, 0, 0.0, True, 0
-    for i, (k, s) in enumerate(HOLDS):
+def run_welds(n, x0, top, dwell_s=DWELL_S, log=print, weld=None, start=0, may=lambda: True):
+    """The weld holds from number `start` on, and home, executed. Without `weld` the dwell is only counted. The line's
+    station server gives weld(i, p, t): called with the arm standing at hold i (0..23; p = the weld point in world,
+    m; t = s of motion so far), it makes the weld in real time and returns (seconds it took, done). may(): False once
+    the robot has lost its permission to move. At an unfinished weld, a hold not reached, or a lost permission
+    everything stops where it is. Returns (ok, motion s, dwell s, OMPL fallbacks, worst focus error mm, moves, holds done)."""
+    total, dwell, ompl, worst_mm, ok, moves = 0.0, 0.0, 0, 0.0, True, 0
+    for i, (k, s) in list(enumerate(HOLDS))[start:]:
         p = (x0 + (k - 5.5) * 0.028, s * 0.0575, top + WELD_Z)
         good, dur, err, bad = n.go(p, YAW, 'PTP')
         how = 'PTP'
-        if not good:
+        if not good and may():
             good, dur, err, bad = n.go(p, YAW, 'RRTConnectkConfigDefault', pipeline='ompl')
             how, ompl = 'OMPL', ompl + 1
         total += dur
         moves += 1
-        worst_mm = max(worst_mm, err if np.isfinite(err) else np.inf)
-        ok &= good
-        if on_hold and good:
-            on_hold(i, p, True)
-        if hold:
-            time.sleep(dwell_s)
-        if on_hold and good:
-            on_hold(i, p, False)
         if not good or how != 'PTP':
             log(f'  weld {k + 1:2d}{"+" if s > 0 else "-"}  {how}  {dur:.2f} s  {"ok" if good else "FAIL"}')
+        if weld and not good:
+            return False, total, dwell, ompl, worst_mm, moves, i
+        worst_mm = max(worst_mm, err if np.isfinite(err) else np.inf)
+        ok &= good
+        spent, done = weld(i, p, total) if weld else (dwell_s, True)
+        dwell += spent
+        if not done:
+            return False, total, dwell, ompl, worst_mm, moves, i
     good, dur, jerr = n.go_joints(HOME)
     total += dur
     moves += 1
     ok &= good
-    return ok, total, len(HOLDS) * dwell_s, ompl, worst_mm, moves
+    return ok, total, dwell, ompl, worst_mm, moves, len(HOLDS)
 
 
 def main():
@@ -128,7 +128,7 @@ def main():
     for ax, m, m_lim, i, i_lim in rows:
         print(f'   {ax}: moment {m:5.1f} of {m_lim:.0f} N.m ({m / m_lim:4.0%}), inertia {i:4.2f} of {i_lim} kg.m^2 ({i / i_lim:4.0%})')
 
-    ok_w, total, dwell, ompl, worst_mm, _ = run_welds(n, x0, top)
+    ok_w, total, dwell, ompl, worst_mm, *_ = run_welds(n, x0, top)
     ok &= ok_w
     holds = HOLDS
     print(f'24 holds: every focus within {worst_mm:.3f} mm of its weld; {ompl} move(s) planned round an obstacle')

@@ -35,13 +35,19 @@ acceptance-check code, so a cycle time here is the same motion the checks measur
             busbars to S4b (/line/defect_report, 1 Jan 2027). No scan runs in the line, so the numbers are
             a simulated module's plus S3b's real measured accuracy (weld_aim.simulated)
   s4a       GP4: busbar carrier (gp4_check's parts, layout 'gp4a')
-  s4b       GP25: 24 weld holds with 0.25 s of scanning each (welder_check.run_welds, hold=True). For
+  s4b       GP25: 24 weld holds with 0.25 s of scanning each (welder_check.run_welds). For
             RViz (/line/process, 3 Dec) each hold draws the beam from the scanner window to the focus,
             a 'LASER ON' sign over the enclosure, and leaves a weld dot; the beam is a picture only
             (the 1070 nm fibre laser is invisible, and its galvo pattern is defectgen's). The press plate
             comes down on the busbars first and lifts after the last weld (PLATE_S each way).
             The scanner aims each weld where S3b saw the copper (weld_aim.py); without a report for the
-            module it refuses to weld. --no-aim: taught points (S4b started on its own, without S3b)
+            module it refuses to weld. --no-aim: taught points (S4b started on its own, without S3b).
+            Laser and arm go through the checked interlock (1 Jan 2027), as S1b's laser does. The laser comes on only
+            with the shutters down and the arm seen standing at a weld pose in its own joint states for STILL_S (the
+            stand-in for the GP25's safety unit; not the job's word for it). The arm gets each move only with the
+            interlock's permission; a trip (/s4b/safety_event, as at S1b) stops it where it is. The job then fails,
+            the press plate stays down, and the next job for the same module goes on with the weld that was cut off.
+            Somebody who asks for the door in mid-job gets it once the module is done
   s5        GP4: CMC, then cover (layout 'gp4b')
 
 The module as it reaches each floor station is in that station's planning scene for the job (the
@@ -68,7 +74,7 @@ from control_msgs.action import FollowJointTrajectory
 from moveit_msgs.msg import RobotState
 from moveit_msgs.srv import GetStateValidity
 from rclpy.action import ActionClient, ActionServer
-from rclpy.callback_groups import ReentrantCallbackGroup
+from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -103,10 +109,12 @@ J6 = ('1_s', '2_l', '3_u', '4_r', '5_b', '6_t')
 S1B_S = dict(swing=0.8, close=0.7, heads=0.5, weld=0.8, set=0.2, open=0.7, out=0.8)
 STOCK, FEED_S = 200, 1.0                          # side plates a channel holds (0.30 m of it, 29 kg); s for one to slide to its head (A)
 CH_X, PLATE_T, QUEUE_Y = -0.460, 0.0015, 0.154    # m: the channels' middle, a plate's thickness, the inner face of the next one (tools/line_cad.py)
-SHUTTER = (0.02, 0.34, 0.27)                      # m: S1b's roller shutters, in the pallet openings above the belt (z 0.83-1.10)
+SHUTTER = (0.02, 0.34, 0.27)                      # m: the roller shutters of S1b and S4b, in the pallet openings above the belt (z 0.83-1.10)
 PLATE_S = 0.5                                     # s: the S4b press plate down, and up again (A)
 PRESS_BACK, PRESS_OPEN, PLATE_LIFT, HEAD_BACK = 0.245, 0.005, 0.040, 0.080     # m (tools/line_cad.py)
 SEAM_X, SEAM_Y, SEAM_Z, TILT, WINDOW_S1B = 0.1724, 0.0755, (0.014, 0.094), math.radians(20), 0.200    # m (same file)
+STILL_RAD = 2e-5                                  # rad: joints that move less than this for LI.STILL_S stand still
+WELD_ZONE = (0.160, 0.064, 0.005, math.radians(1.0))    # m, m, m, rad: focus within this of the welds' middle, tool pointing down (A)
 RING_R = 0.174                                    # m, line_layout.xacro ring_r
 S3_STAGE = {'s3a': 'pre_busbar', 's3b': 'pre_weld', 's3c': 'post_weld'}
 
@@ -125,6 +133,32 @@ def mount(st):
         subprocess.run(['xacro', str(desc / name), *args, '-o', f.name], check=True)
         _, mounts = P.LC.urdf_fixtures_and_mounts(f.name)
     return mounts[f'{st}_'][0]
+
+
+class Permitted:
+    """S4b's arm behind its safety unit: every move needs the interlock's permission. Everything else is the arm's."""
+
+    def __init__(self, arm, station):
+        self.arm, self.station = arm, station
+
+    def __getattr__(self, name):
+        return getattr(self.arm, name)
+
+    def move(self, f, refused, *a, **k):
+        s = self.station
+        with s.il_lock:
+            if not s.il.do('robot_moves'):
+                return refused
+            s.started = False                                 # it stands still again once it has moved, and stopped
+        r = f(*a, **k)
+        s.started = True                                      # or had nowhere to go
+        return r
+
+    def go(self, *a, **k):
+        return self.move(self.arm.go, (False, 0.0, math.nan, 0), *a, **k)
+
+    def go_joints(self, *a, **k):
+        return self.move(self.arm.go_joints, (False, 0.0, math.inf), *a, **k)
 
 
 class Station(Node):
@@ -176,7 +210,18 @@ class Station(Node):
                 self.reports = {}                                    # module -> what S3b measured
                 self.create_subscription(DefectReport, '/line/defect_report', self.on_report, 10,
                                          callback_group=ReentrantCallbackGroup())
-                self.draw_plate(1.0)
+                self.s4b = dict(up=1.0, shut=0.0)
+                self.walls = [self.layout(f's4b_wall_{w}_x') for w in ('up', 'down')]
+                self.il, self.il_lock = LI.Interlock(LI.S4B), threading.RLock()
+                self.il.do('reset', 'shutter_in_open_req', 'shutter_out_open_req')       # switched on, and reset by the operator
+                self.draw_s4b()
+                self.held, self.want_in = None, False                # a module that a trip stopped; somebody waits at the door
+                self.gp25, self.base, self.jnames = P.LC.Station('gp25'), np.array(xyz), joints(st)
+                self.q_ref, self.t_moved, self.started = None, 0.0, True
+                self.mv = Permitted(self.mv, self)
+                self.stop_pub = self.create_publisher(String, 'trajectory_execution_event', 1)
+                self.create_subscription(JointState, 'joint_states', self.watch_arm, 50, callback_group=MutuallyExclusiveCallbackGroup())
+                self.create_subscription(String, 'safety_event', self.on_safety_event, 10, callback_group=ReentrantCallbackGroup())
         self.server = ActionServer(self, StationJob, 'station_job', self.execute, callback_group=ReentrantCallbackGroup())
         self.get_logger().info(f'{st} station server ready')
 
@@ -211,8 +256,17 @@ class Station(Node):
         m.color.r, m.color.g, m.color.b, m.color.a = rgba
         return m
 
-    def draw_plate(self, up):
-        self.tools.publish(MarkerArray(markers=[self.tool(0, 's4b_press_plate', (self.x0, 0.0, self.top + PLATE_LIFT * up))]))
+    def draw_s4b(self, **change):
+        """S4b from its state: up 1 = press plate lifted, 0 = on the busbars; shut 1 = both pallet shutters down. The
+        lamp over the operator's door: green = locked, red = unlocked."""
+        with self.il_lock:
+            self.s4b.update(change)
+            v, locked = self.s4b, self.il.s.lock
+            self.lamp = locked
+            self.tools.publish(MarkerArray(markers=[
+                self.tool(0, 's4b_press_plate', (self.x0, 0.0, self.top + PLATE_LIFT * v['up'])),
+                *(self.tool(1 + i, SHUTTER, (x, 0.0, 0.965 + SHUTTER[2] * (1.0 - v['shut'])), rgba=(0.85, 0.35, 0.1, 1.0)) for i, x in enumerate(self.walls)),
+                self.tool(3, (0.20, 0.03, 0.06), (self.x0, self.layout('s4b_wall_y_lo') - 0.04, 1.70), rgba=(0.1, 0.8, 0.2, 1.0) if locked else (0.95, 0.1, 0.1, 1.0))]))
 
     def draw_ring(self, deg):
         """S1's cell buffer turned by deg, with the cells that are on it."""
@@ -334,11 +388,140 @@ class Station(Node):
     def on_safety_event(self, m):
         """Somebody presses the e-stop, asks for a door, ... The logic answers at once, whatever the job is doing."""
         with self.il_lock:
+            if self.st == 's4b' and m.data == 'door_unlock_request' and self.lock.locked() and self.il.motion:
+                self.want_in = True
+                self.get_logger().info('door_unlock_request: once this module is done')
+                return
             was, known = self.il.laser, self.il.do(m.data)
             if was and not self.il.laser:
-                self.laser_s1b(None)
+                self.laser_s1b(None) if self.st == 's1b' else self.beam_s4b(False)
+            if self.st == 's4b' and not self.il.motion:
+                self.stop_pub.publish(String(data='stop'))
             why = ', '.join(self.il.blocked_by(self.il.cell.trips)) or 'nothing tripped'
         self.get_logger().info(f'{m.data}: {"" if known else "can not happen now; "}laser {"ON" if self.il.laser else "off"}; {why}')
+
+    # -- S4b: the GP25's safety unit, played from its joint states, and the weld job ---------------
+    def watch_arm(self, m):
+        """100 times a second: does the arm move, and where does it stand? Also the clock of the safety PLC."""
+        d = dict(zip(m.name, m.position))
+        q, now = np.array([d[j] for j in self.jnames]), time.monotonic()
+        with self.il_lock:
+            il = self.il
+            if self.q_ref is None:
+                self.q_ref = q
+            if np.abs(q - self.q_ref).max() > STILL_RAD:
+                self.q_ref, self.t_moved, self.started = q, now, True
+                if il.s.still:
+                    self.get_logger().error('the arm moves without permission')
+                if not il.motion:
+                    self.stop_pub.publish(String(data='stop'))            # again until it stands: the first may have come before the move
+            elif not il.s.still and self.started and now - self.t_moved >= LI.STILL_S:
+                il.do('robot_holds' if self.in_weld_zone(q) else 'robot_parks')
+            il.wait(1)
+            if il.s.lock != self.lamp:
+                self.draw_s4b()
+
+    def in_weld_zone(self, q):
+        p, R = self.gp25.urdf.fk(q)
+        turn = P.LC.D.rz(math.pi / 2)                                 # the base faces the line (line_layout.xacro)
+        x, y, z = self.base + turn @ (p + R[:, 2] * self.gp25.tcp) - (self.x0, 0.0, self.top + W.WELD_Z)
+        lx, ly, lz, tilt = WELD_ZONE
+        return abs(x) <= lx and abs(y) <= ly and abs(z) <= lz and R[2, 2] <= -math.cos(tilt)
+
+    def weld(self, i, p, t):
+        """Weld i with the arm at its pose (run_welds), or the rest of it after a trip. Returns (machine time s, done)."""
+        il, h, lit, end, last = self.il, self.held, False, time.monotonic() + 3.0, time.monotonic()
+        before = h['share']
+        h['next'], h['t'] = i, t
+        with self.il_lock:
+            il.do('request_off', 'request_on')
+        while h['share'] < 1.0:
+            time.sleep(0.005)
+            now = time.monotonic()
+            with self.il_lock:                                            # a trip can't fall between the look and the beam
+                if il.laser:
+                    if not lit:
+                        self.beam_s4b(True)
+                    else:
+                        h['share'] += (now - last) / W.DWELL_S
+                    lit = True
+                elif lit or il.blocked_by(il.cell.trips) or now > end:
+                    break
+            last = now
+        with self.il_lock:
+            self.why = il.blocked_by()
+            il.do('request_off')
+            self.beam_s4b(False)
+        spent = LI.STILL_S + W.DWELL_S * (min(h['share'], 1.0) - before)
+        if i == h['from']:                                                # the first weld also waits for the shutters
+            spent += 0.0 if h['resumed'] else max(0.0, LI.SHUTTER_S - PLATE_S - t)
+        if h['share'] < 1.0:
+            return spent, False
+        self.dot(i, p)
+        h['next'], h['share'] = i + 1, 0.0
+        if h['next'] == len(W.HOLDS):
+            self.open_shutters()                                          # they open while the arm goes home
+        return spent, True
+
+    def open_shutters(self):
+        def run():
+            with self.il_lock:
+                self.il.do('shutter_in_open_req', 'shutter_out_open_req')
+            while self.il.s.sh_in or self.il.s.sh_out:                    # the laser has to be off for T_OFF first
+                time.sleep(0.005)
+            self.sweep(lambda v: self.draw_s4b(shut=v), 1.0, 0.0, LI.SHUTTER_S)
+        self.opening = threading.Thread(target=run, daemon=True)
+        self.opening.start()
+
+    def close_shutters(self):
+        self.sweep(lambda v: self.draw_s4b(shut=v), 0.0, 1.0, LI.SHUTTER_S)
+        with self.il_lock:
+            self.il.do('shutters_close')
+
+    def busbar_welds(self, module_id):
+        """One module through S4b. Returns (ok, motion s, process s, OMPL fallbacks, moves, message)."""
+        il = self.il
+        refuse = lambda why: (False, 0.0, 0.0, 0, 0, f'NOT WELDED, nothing moved: {why}')  # noqa: E731
+        why = il.blocked_by(il.cell.trips)
+        if self.held and self.held['module'] != module_id:
+            why.append(f'{self.held["module"]} is still under the press plate')
+        if why:
+            return refuse(', '.join(why))
+        process = 0.0
+        if self.held:
+            self.held['resumed'] = True
+        else:
+            points, aim_msg = self.weld_points(module_id)
+            if points is None:
+                return refuse(aim_msg.removeprefix('NOT WELDED: '))
+            self.mv.apply(world=self.scene())
+            self.points = points
+            self.held = dict(module=module_id, aim=aim_msg, next=0, share=0.0, t=0.0, resumed=False)
+            with self.il_lock:
+                il.do('clamp')
+            threading.Thread(target=self.close_shutters, daemon=True).start()
+            self.sweep(lambda v: self.draw_s4b(up=v), 1.0, 0.0, PLATE_S)  # press the busbars down
+            process = PLATE_S
+        h = self.held
+        h['from'], h['t'], self.why = h['next'], 0.0, []
+        ok, motion, welding, fallbacks, worst, moves, _ = W.run_welds(self.mv, self.x0, self.top, log=self.get_logger().info, weld=self.weld,
+                                                                      start=h['next'], may=lambda: il.motion)
+        process += welding
+        if not ok:
+            why = self.why or il.blocked_by(il.cell.trips) or ['the arm did not get there']
+            cut = f' and {h["share"]:.0%} of the next' if h['share'] else ''
+            return False, motion, process, fallbacks, moves, f'stopped after {h["next"]} of {len(W.HOLDS)} welds{cut}: {", ".join(why)}. The press plate stays down'
+        self.opening.join()
+        self.sweep(lambda v: self.draw_s4b(up=v), 0.0, 1.0, PLATE_S)
+        with self.il_lock:
+            il.do('unclamp')
+        process += PLATE_S + max(0.0, LI.SHUTTER_S - PLATE_S - (motion - h['t']))      # the pallet waits for the shutter
+        self.held = None
+        self.clear_dots()                                                 # the pallet leaves
+        self.mv.apply(remove=[o.id for o in self.scene()])
+        return True, motion, process, fallbacks, moves, (
+            f'{len(W.HOLDS)} welds with the cell interlocked{f", resumed at weld {h["from"] + 1}" if h["resumed"] else ""}, '
+            f'worst focus error {worst:.3f} mm; {h["aim"]}')
 
     def on_load(self, m):
         """Somebody puts side plates into both channels from outside. The laser cell does not notice: no input of the
@@ -533,36 +716,27 @@ class Station(Node):
             elif st == 's1b':
                 ok, process, msg = self.side_plates(gh.request.module_id)
                 motion = 0.0
+            elif st == 's4b':
+                ok, motion, process, res.fallbacks, res.moves, msg = self.busbar_welds(gh.request.module_id)
+                with self.il_lock:
+                    if self.want_in:                                       # it opens once the arm stands
+                        self.want_in = not self.il.do('door_unlock_request')
             else:
                 scene = self.scene()
                 self.mv.apply(world=scene)
                 process = 0.0
-                points, aim_msg = self.weld_points(gh.request.module_id) if st == 's4b' else (None, '')
-                if st == 's4b' and points is None:
-                    ok, motion, fallbacks, placed, moves, msg = False, 0.0, 0, [], 0, aim_msg
-                elif st == 's4b':
-                    self.points = points
-                    self.sweep(self.draw_plate, 1.0, 0.0, PLATE_S)          # press the busbars down
-                    ok, motion, process, fallbacks, worst, moves = W.run_welds(self.mv, self.x0, self.top, hold=True,
-                                                                               log=self.get_logger().info,
-                                                                               on_hold=self.laser)
-                    self.sweep(self.draw_plate, 0.0, 1.0, PLATE_S)
-                    process += 2 * PLATE_S
-                    self.laser(None, None, False)                          # the pallet leaves: clear the dots
-                    placed, msg = [], f'24 holds, worst focus error {worst:.3f} mm; {aim_msg}'
-                else:
-                    layout = {'s1': 'gp7', 's4a': 'gp4a', 's5': 'gp4b'}[st]
-                    sizes = G4.COLLISION_SIZE if st != 's1' else None
-                    yaws = G4.PLACE_YAWS if st != 's1' else (math.pi, 0.0)
-                    on_step, buf = self.start_buffer() if st == 's1' else (None, None)
-                    ok, motion, fallbacks, placed, moves = P.run_parts(self.mv, layout, self.x0, self.d, self.top, self.home,
-                                                                      sizes, log=lambda *_: None, home_each=(st != 's1'), place_yaws=yaws, on_step=on_step)
-                    msg = f'{len(placed)} parts placed'
-                    if st == 's1':
-                        process = buf['wait']
-                        now, was = self.buffer.worst_x()
-                        msg += (f'; cells in order {[int(p) + 1 for p in self.buffer.order]}: worst {now:.2f} mm off along the line once '
-                                f'squeezed (as they arrived: {was:.2f}); the arm waited {buf["wait"]:.2f} s for the buffer')
+                layout = {'s1': 'gp7', 's4a': 'gp4a', 's5': 'gp4b'}[st]
+                sizes = G4.COLLISION_SIZE if st != 's1' else None
+                yaws = G4.PLACE_YAWS if st != 's1' else (math.pi, 0.0)
+                on_step, buf = self.start_buffer() if st == 's1' else (None, None)
+                ok, motion, fallbacks, placed, moves = P.run_parts(self.mv, layout, self.x0, self.d, self.top, self.home,
+                                                                  sizes, log=lambda *_: None, home_each=(st != 's1'), place_yaws=yaws, on_step=on_step)
+                msg = f'{len(placed)} parts placed'
+                if st == 's1':
+                    process = buf['wait']
+                    now, was = self.buffer.worst_x()
+                    msg += (f'; cells in order {[int(p) + 1 for p in self.buffer.order]}: worst {now:.2f} mm off along the line once '
+                            f'squeezed (as they arrived: {was:.2f}); the arm waited {buf["wait"]:.2f} s for the buffer')
                 self.mv.apply(remove=[o.id for o in scene] + placed)      # the pallet leaves with them
                 res.moves, res.fallbacks = moves, fallbacks
             res.ok, res.motion_s, res.process_s = bool(ok), float(motion), float(process)
@@ -575,10 +749,9 @@ class Station(Node):
     # -- S4b laser, drawn ------------------------------------------------------------------------
     WINDOW = 0.3295             # m, the scanner's work distance: exit window to focus (line_tools.xacro, S)
 
-    def laser(self, i, p, on):
-        """run_welds' on_hold: beam and sign while the laser is on; a weld dot once hold i is done.
-        i None = clear every dot (end of the job)."""
-        arr = MarkerArray()
+    def beam_s4b(self, on):
+        """Beam and sign while the laser is on."""
+        ms = [Marker(ns='s4b_beam', id=k, action=Marker.DELETE) for k in range(3)]
         if on:
             cone = Marker(ns='s4b_beam', id=0, type=Marker.TRIANGLE_LIST, action=Marker.ADD, frame_locked=True)
             cone.header.frame_id = 's4b_focus'           # z out of the tool: the window is at -WINDOW
@@ -595,21 +768,22 @@ class Station(Node):
             spot.pose.orientation.w = 1.0
             spot.scale.x = spot.scale.y = spot.scale.z = 0.016
             spot.color.r, spot.color.g, spot.color.b, spot.color.a = 1.0, 0.95, 0.6, 0.95
-            arr.markers = [cone, spot, self.sign('s4b_beam', 2, (self.x0 + 0.25, 0.45, 1.55))]
-        else:
-            arr.markers = [Marker(ns='s4b_beam', id=k, action=Marker.DELETE) for k in range(3)]
-            if i is None:
-                arr.markers += [Marker(ns='s4b_welds', id=k, action=Marker.DELETE) for k in range(len(W.HOLDS))]
-            else:
-                dot = Marker(ns='s4b_welds', id=i, type=Marker.CYLINDER, action=Marker.ADD)
-                dot.header.frame_id = 'world'
-                wx, wy = self.points[W.HOLDS[i]]                     # the scanner's aim, not the arm's hold
-                dot.pose.position.x, dot.pose.position.y, dot.pose.position.z = float(self.x0 + wx / 1e3), float(wy / 1e3), float(p[2])
-                dot.pose.orientation.w = 1.0
-                dot.scale.x, dot.scale.y, dot.scale.z = 0.006, 0.006, 0.001
-                dot.color.r, dot.color.g, dot.color.b, dot.color.a = 1.0, 0.6, 0.15, 1.0
-                arr.markers = arr.markers + [dot]
-        self.proc.publish(arr)
+            ms = [cone, spot, self.sign('s4b_beam', 2, (self.x0 + 0.25, 0.45, 1.55))]
+        self.proc.publish(MarkerArray(markers=ms))
+
+    def dot(self, i, p):
+        """Weld i is made."""
+        dot = Marker(ns='s4b_welds', id=i, type=Marker.CYLINDER, action=Marker.ADD)
+        dot.header.frame_id = 'world'
+        wx, wy = self.points[W.HOLDS[i]]                     # the scanner's aim, not the arm's hold
+        dot.pose.position.x, dot.pose.position.y, dot.pose.position.z = float(self.x0 + wx / 1e3), float(wy / 1e3), float(p[2])
+        dot.pose.orientation.w = 1.0
+        dot.scale.x, dot.scale.y, dot.scale.z = 0.006, 0.006, 0.001
+        dot.color.r, dot.color.g, dot.color.b, dot.color.a = 1.0, 0.6, 0.15, 1.0
+        self.proc.publish(MarkerArray(markers=[dot]))
+
+    def clear_dots(self):
+        self.proc.publish(MarkerArray(markers=[Marker(ns='s4b_welds', id=k, action=Marker.DELETE) for k in range(len(W.HOLDS))]))
 
     def scene(self):
         b, x0, top = P.box, self.x0, self.top

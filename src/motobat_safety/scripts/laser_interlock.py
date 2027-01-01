@@ -20,9 +20,13 @@ Laser enable (to the laser source's safety interlock and safety shutter) require
       S4b  the robot stands still in its weld zone (the GP25 safety unit's safe zone/standstill output)
       S1b  the press is closed on the stack, and both side plates are held against it. Without them the four
            beams pass through the empty press and land on the cell's walls and plate channels (stray_beams)
-Guard locking: a door unlocks only on request, and only after the laser has been off for T_OFF
-(power-to-unlock); a shutter, and S1b's press, open only on request with the laser off for T_OFF. Whatever
+Guard locking: a door unlocks only on request, and only after the laser has been off for T_OFF and S4b's robot
+stands still (power-to-unlock); a shutter, and S1b's press, open only on request with the laser off for T_OFF. Whatever
 trips the laser never opens the press: half-welded side plates could not hold the 3 kN stack.
+
+S4b's robot (1 Jan 2027): the GP25 is no cobot, so the same logic gives it its permission to move: nothing tripped
+since the last reset. Until then the lock waited for the laser only. But between two welds the laser is off and
+the arm is on its way, so a door asked for in mid-job came unlocked beside a moving robot.
 
 No restart by itself (1 Jan 2027; S4b lacked it until then: releasing the e-stop switched its laser back on).
 Power-up, an e-stop, an opened or unlocked door, a breached guard or a latched fault trip the cell. It stays off
@@ -34,7 +38,7 @@ permit restarting."
 Inputs are read on two channels (ISO 13849-1 Category 3: one fault must not lose the safety function,
 and should be detected): a signal counts as safe only if BOTH channels say so; channels that disagree
 for longer than T_DISC latch a fault, cleared only by a reset when both agree again. The robot's safe
-zone/standstill signal is one already safety-rated output (its own dual channels inside the FSU). S1b's press and
+zone/standstill signals are already safety-rated outputs (their own dual channels inside the FSU). S1b's press and
 side-plate heads have no such unit: they are read by ordinary pairs of switches, so their stuck channels are
 checked too.
 
@@ -43,8 +47,10 @@ press, e-stop, guard, request, reset), with a safety-PLC scan after every event,
 for every single sensor channel stuck at 0 or at 1. Invariant, on the TRUE physical state:
     laser on  =>  doors shut and locked, shutters shut, pallet clamped, beam on the work, e-stop healthy, guard
                   intact, and since the last trip a reset and then a new request
-Controls: the same search on a SINGLE-channel design, and on one without the restart lock-out, must find a
-violation (else the check could not fail). And from every fault-free state the laser can come on again (an
+    S4b: robot allowed to move  =>  door shut and locked, e-stop healthy, guard intact, reset since the last trip
+         door unlocked          =>  robot standing still
+Controls: the same search on a SINGLE-channel design, on one without the restart lock-out, and at S4b on one whose
+lock doesn't wait for the robot, must find a violation (else the check could not fail). And from every fault-free state the laser can come on again (an
 interlock that never lets the laser on would pass everything above).
 
 Not covered: the press itself as a hazard to people (3 kN), which needs its own safety function.
@@ -98,7 +104,8 @@ class State(NamedTuple):
     sh_in: bool = True
     sh_out: bool = True
     clamp: bool = False
-    robot_hold: bool = False
+    robot_hold: bool = False                # standing still at a weld pose
+    still: bool = True                      # standing still anywhere (S1b has no robot: always True)
     press: bool = False
     plates: bool = False
     estop: bool = True
@@ -106,6 +113,7 @@ class State(NamedTuple):
     request: bool = False
     # controller memory
     laser: bool = False
+    motion: bool = False                    # the robot's permission to move
     off_scans: int = T_OFF
     disc: tuple = ()
     fault: bool = False
@@ -121,9 +129,9 @@ def power_up(cell):
     return State(disc=(0,) * len(cell.inputs))
 
 
-def scan(s: State, fault=None, dual=True, cell=S4B, lockout=True) -> State:
+def scan(s: State, fault=None, dual=True, cell=S4B, lockout=True, wait_still=True) -> State:
     """One safety-PLC scan: read inputs, monitor discrepancies, decide outputs, actuate locks/shutters/press.
-    fault: (input, channel, value) of a stuck channel. dual, lockout: off only for the controls."""
+    fault: (input, channel, value) of a stuck channel. dual, lockout, wait_still: off only for the controls."""
     ok, tripped, latch, disc = True, False, s.fault, list(s.disc)
     for i, n in enumerate(cell.inputs):
         a = b = getattr(s, n)
@@ -143,8 +151,10 @@ def scan(s: State, fault=None, dual=True, cell=S4B, lockout=True) -> State:
     laser = ok and s.request and not latch and (trip == 0 or not lockout)
     off = 0 if laser else min(s.off_scans + 1, T_OFF)               # saturate: only >= T_OFF matters
     free = not laser and off >= T_OFF                               # guard locking: release only now, and only on request
-    return s._replace(laser=laser, off_scans=off, disc=tuple(disc), fault=latch, trip=trip,
-                      lock=s.lock and not (s.unlock_req[0] and free), lock2=s.lock2 and not (s.unlock_req[1] and free),
+    enter = free and (s.still or not wait_still)
+    opens = enter and any(s.unlock_req)                             # the robot's permission goes in the scan that opens the lock
+    return s._replace(laser=laser, motion=bool(cell.rated) and trip < 2 and not opens, off_scans=off, disc=tuple(disc), fault=latch, trip=trip,
+                      lock=s.lock and not (s.unlock_req[0] and enter), lock2=s.lock2 and not (s.unlock_req[1] and enter),
                       sh_in=s.sh_in and not (s.open_req[0] and free), sh_out=s.sh_out and not (s.open_req[1] and free),
                       press=s.press and not (s.press_req and free))
 
@@ -168,8 +178,11 @@ def events(s: State, cell=S4B):
         yield 'unclamp', s._replace(clamp=False)
     yield 'clamp', s._replace(clamp=True)
     if 'robot_hold' in cell.rated:
-        yield 'robot_moves', s._replace(robot_hold=False)
-        yield 'robot_holds', s._replace(robot_hold=True)
+        if s.motion:                                                # its safety unit lets it start only then
+            yield 'robot_moves', s._replace(robot_hold=False, still=False)
+        if not s.still:                                             # stopping takes time, also after a trip
+            yield 'robot_holds', s._replace(robot_hold=True, still=True)
+            yield 'robot_parks', s._replace(robot_hold=False, still=True)
     if 'press' in cell.inputs:
         yield 'press_closes', s._replace(press=True, press_req=False)
         yield 'press_open_request', s._replace(press_req=True)
@@ -197,11 +210,17 @@ def remember(s: State, event, cell):
 
 def violation(s: State, cell=S4B):
     """The invariant, on the physical truth."""
-    if not s.laser:
-        return None
-    bad = [UNSAFE[n] for n in cell.inputs + cell.rated if not getattr(s, n)]
-    if s.history:
-        bad.append('no reset and new request since the last trip')
+    bad = []
+    if s.laser:
+        bad = ['laser on with ' + UNSAFE[n] for n in cell.inputs + cell.rated if not getattr(s, n)]
+        if s.history:
+            bad.append('laser on with no reset and new request since the last trip')
+    if s.motion:
+        bad += ['robot may move with ' + UNSAFE[n] for n in cell.trips if not getattr(s, n)]
+        if s.history == 2:
+            bad.append('robot may move with no reset since the last trip')
+    if not s.still and not s.lock:
+        bad.append('door unlocked while the robot moves')
     return bad or None
 
 
@@ -212,10 +231,10 @@ class Found(NamedTuple):
     stuck: int                  # dead_ends=True: states from which the laser can never come on again
 
 
-def explore(fault=None, dual=True, cell=S4B, lockout=True, dead_ends=False, limit=3_000_000) -> Found:
+def explore(fault=None, dual=True, cell=S4B, lockout=True, wait_still=True, dead_ends=False, limit=3_000_000) -> Found:
     """All states reachable from power-up; stops at the first violation. lockout=False (the control) starts from a
     cell that is already running, so that only a restart after a trip can fail it, not the missing first reset."""
-    start = scan(power_up(cell) if lockout else power_up(cell)._replace(trip=0, history=0), fault, dual, cell, lockout)
+    start = scan(power_up(cell) if lockout else power_up(cell)._replace(trip=0, history=0), fault, dual, cell, lockout, wait_still)
     seen, q, caught, before = {start: None}, deque([start]), False, {}
     while q:
         s = q.popleft()
@@ -228,7 +247,7 @@ def explore(fault=None, dual=True, cell=S4B, lockout=True, dead_ends=False, limi
                 path.append(ev)
             return Found(len(seen), (list(reversed(path)), v), caught, 0)
         for name, s2 in events(s, cell):
-            s3 = scan(remember(s2, name, cell), fault, dual, cell, lockout)
+            s3 = scan(remember(s2, name, cell), fault, dual, cell, lockout, wait_still)
             if dead_ends:
                 before.setdefault(s3, []).append(s)
             if s3 not in seen:
@@ -258,22 +277,25 @@ def _one(job):
 
 
 def check(cell, workers=min(12, os.cpu_count() or 1)):
-    """Every search for one cell, on `workers` processes: {'free', 'faults': {fault: Found}, 'single', 'no_lockout'}."""
+    """Every search for one cell, on `workers` processes: {'free', 'faults': {fault: Found}, 'single', 'no_lockout'}, and
+    for a cell with a robot 'no_still'."""
     fs, ch0 = faults(cell), [f for f in faults(cell) if f[1] == 0]
     jobs = ([dict(cell=cell, dead_ends=True), dict(cell=cell, lockout=False)] + [dict(fault=f, cell=cell) for f in fs]
-            + [dict(fault=f, cell=cell, dual=False) for f in ch0])
+            + [dict(fault=f, cell=cell, dual=False) for f in ch0] + ([dict(cell=cell, wait_still=False)] if cell.rated else []))
     with ProcessPoolExecutor(workers) as ex:
         r = list(ex.map(_one, jobs))
-    return dict(free=r[0], no_lockout=r[1], faults=dict(zip(fs, r[2:])), single=dict(zip(ch0, r[2 + len(fs):])))
+    out = dict(free=r[0], no_lockout=r[1], faults=dict(zip(fs, r[2:])), single=dict(zip(ch0, r[2 + len(fs):])))
+    return out | (dict(no_still=r[-1]) if cell.rated else {})
 
 
 def passed(r):
     return (r['free'].bad is None and r['free'].stuck == 0 and all(f.bad is None and f.caught for f in r['faults'].values())
-            and r['no_lockout'].bad is not None and any(f.bad for f in r['single'].values()))
+            and r['no_lockout'].bad is not None and any(f.bad for f in r['single'].values())
+            and ('no_still' not in r or r['no_still'].bad is not None))
 
 
 class Interlock:
-    """The checked logic, for a station's job to run its laser through (station_server.py s1b). Only the events above
+    """The checked logic, for a station's job to run its laser through (station_server.py s1b, s4b). Only the events above
     exist, so the job can't reach a state that the check has not seen."""
 
     def __init__(self, cell):
@@ -297,6 +319,10 @@ class Interlock:
     def laser(self):
         return self.s.laser
 
+    @property
+    def motion(self):
+        return self.s.motion
+
     def blocked_by(self, names=None):
         """Why the laser can't come on, in words: of `names` (default every input), and a trip that waits for its reset."""
         why = [UNSAFE[n] for n in names or self.cell.inputs + self.cell.rated if not getattr(self.s, n)]
@@ -304,11 +330,12 @@ class Interlock:
 
 
 # S4b's cycle, s (A unless marked): laser-rated roller shutter 1.0 s per stroke, pallet
-# lift-and-clamp 0.5 s each way, weld 10.7 s (task 3.3b: 4.68 s of motion + 24 x 0.25 s of scanning),
+# lift-and-clamp 0.5 s each way, weld 10.7 s (task 3.3b: 4.68 s of motion + 24 x 0.25 s of scanning), and at each of the
+# 24 welds STILL_S until the robot's safety unit has seen it stand still,
 # laser off before a shutter or the door may open: T_OFF scans. S1b's shutters run while its press closes and
 # opens, and add no time (station_server.py S1B_S).
-SHUTTER_S = 1.0
-TIMING = dict(shutter_in_close=SHUTTER_S, clamp=0.5, weld=10.7, laser_off=T_OFF * SCAN_MS / 1e3, unclamp=0.5,
+SHUTTER_S, STILL_S = 1.0, 0.05
+TIMING = dict(shutter_in_close=SHUTTER_S, clamp=0.5, weld=10.7, standstill=24 * STILL_S, laser_off=T_OFF * SCAN_MS / 1e3, unclamp=0.5,
               shutter_out_open=SHUTTER_S)
 
 
@@ -350,12 +377,13 @@ def report(cell):
     print(f'  detection (Category 3): {sum(x.caught for x in fs.values())} of {len(fs)} stuck channels latch the fault in some '
           f'reachable state (a stuck channel is caught once the truth moves off its stuck value)')
     for name, bad in (('SINGLE channel', [(f'{f[0]} stuck at {f[2]}', x.bad) for f, x in single.items() if x.bad]),
-                      ('NO RESTART LOCK-OUT', [('no fault', r['no_lockout'].bad)] if r['no_lockout'].bad else [])):
-        n = f'{len(bad)} of {len(single)} stuck faults let' if name.startswith('SINGLE') else 'the design lets' if bad else 'nothing lets'
-        print(f'  control, {name}: {n} the laser on unsafely{" (the check can fail)" if bad else ": THE CHECK CANNOT FAIL"}')
+                      ('NO RESTART LOCK-OUT', [('no fault', r['no_lockout'].bad)] if r['no_lockout'].bad else []),
+                      *([("LOCK DOESN'T WAIT FOR THE ROBOT", [('no fault', r['no_still'].bad)] if r['no_still'].bad else [])] if cell.rated else [])):
+        n = f'{len(bad)} of {len(single)} stuck faults are' if name.startswith('SINGLE') else 'the design is' if bad else 'nothing is'
+        print(f'  control, {name}: {n} unsafe{" (the check can fail)" if bad else ": THE CHECK CANNOT FAIL"}')
         if bad:
             what, (path, v) = bad[0]
-            print(f'     e.g. {what}: {" -> ".join(path)}  =>  laser on with {", ".join(v)}')
+            print(f'     e.g. {what}: {" -> ".join(path)}  =>  {"; ".join(v)}')
     if cell is S4B:
         print(f'  station time, pallet in to pallet out (excl. transport): {sum(TIMING.values()):.1f} s '
               f'({", ".join(f"{k} {v:g}" for k, v in TIMING.items())}); the robot reaches its first hold while the '
