@@ -37,8 +37,10 @@ of cases with the detector as it is in the working folder. The uncommitted chang
 so nothing has to be committed to try it. The result never counts as the smoke run.
 
 1. Write the list, one `<setup> <tier>/<family>/<name>` per line, e.g. `fixed+arm pod/cell_shift/L1_0.16_s0`.
+   The practice exam's modules work too (`python -m defectgen.dataset --tier practice --list`); the exam's are
+   refused, because the exam is run once.
 2. `python3 cloud/github/checks.py start "what is checked" LIST --dry` shows what would be sent and how
-   long it takes. Without `--dry` it starts.
+   long it takes. Without `--dry` it starts. The first machine also runs all of `defectgen/tests`.
 3. `python3 cloud/github/checks.py get`: downloads the newest run into `data/checks_<run id>/<setup>/`,
    in the dataset's layout, so `compare.py` works on it.
 

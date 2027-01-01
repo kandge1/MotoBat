@@ -249,3 +249,150 @@ def test_a_resume_refuses_cases_scanned_from_another_plan(tmp_path):
     (d / "fixed.score.json").write_text("{}")
     assert runner(["fixed"], v3).done(r)                                     # the fixed pass flies no plan
     assert ds.plan_stamp("fixed", "pre_busbar", v4) is None
+
+
+def _look_report(findings, borderline):
+    from defectgen.detect import DefectReport, Finding
+
+    box = ((0, 0, 0), (1, 1, 1))
+    return DefectReport("post_weld", [Finding(c, 1.0, (0, 0, 0), box, "a", f) for c, f in findings],
+                        {"borderline": [{"feature": f, "part": part, "limit_name": k, "capture": cap}
+                                        for f, part, k, cap in borderline]}, {}, [], "", {})
+
+
+def test_a_second_look_only_where_it_could_change_the_verdict():
+    """The arm flies a pass again when every finding is a weld reading within its margin of the
+    limit. One clear defect, or a part other than a weld, rejects the module without it (fixlist F28)."""
+    from defectgen.dataset import second_look
+
+    views = [{"id": "a", "kind": "sweep"}, {"id": "b", "kind": "sweep"}, {"id": "s", "kind": "snapshot"}]
+    near = ("seam 3", "seam", "arc_tol", "a")
+    fly = lambda *a: [v["id"] for v in second_look(_look_report(*a), views)]
+    assert fly([("weld_arc", "seam 3")], [near]) == ["a"]
+    assert fly([("weld_arc", "seam 3"), ("short_weld", "seam 9")], [near, ("seam 9", "seam", "short_tol", "b")]) == ["a", "b"]
+    assert fly([], []) == []
+    assert fly([("weld_arc", "seam 3"), ("spatter", "raised region")], [near]) == []      # a clear defect too
+    assert fly([("weld_arc", "seam 3"), ("short_weld", "seam 3")], [near]) == []          # on the same weld
+    assert fly([("cell_placement", "cell 2")], [("cell 2", "cell", "pos_tol", "a")]) == []
+    assert fly([("weld_arc", "seam 3")], [("seam 3", "seam", "arc_tol", "fixed")]) == []  # not a pass of the arm
+
+
+def test_a_second_look_samples_between_the_first_passes_points():
+    from defectgen import dataset as DS
+
+    seen = []
+    view = {"id": "a", "kind": "sweep", "pitch_mm": 0.1, "pose_mm": np.eye(4).tolist()}
+    real, DS._fly = DS._fly, lambda scene, v, seed, name, shift: seen.append((seed, name, shift))
+    spill, DS._spill = DS._spill, lambda cap, folder: cap
+    try:
+        import trimesh
+        DS.fly_again([view], {"busbars": trimesh.creation.box()}, 7)
+    finally:
+        DS._fly, DS._spill = real, spill
+    assert [n for _, n, _ in seen] == ["a~1", "a~2"]
+    assert len({s for s, _, _ in seen} | {7}) == 3                       # new noise each time
+    assert [round(s[1], 4) for _, _, s in seen] == [0.0333, 0.0667]      # thirds of a profile step
+
+
+def test_the_exam_is_new_modules_with_known_answers():
+    from defectgen.dataset import exam_cases, expected_truth, load_dataset_params, tolerance
+
+    q, dp = load_dataset_params(), load_detect_params()
+    exam, practice = exam_cases(q, dp), exam_cases(q, dp, "practice")
+    bad, good = [r for r in exam if r.truth != "clean"], [r for r in exam if r.truth == "clean"]
+    assert (len(bad), len(good)) == (q["tiers"]["exam"]["bad"], q["tiers"]["exam"]["good"])
+    assert all(expected_truth(r) == "must_find" for r in bad)
+    counts = [sum(r.family == f for r in bad) for f in q["families"]]
+    assert max(counts) - min(counts) <= 1                                   # every family equally often
+    # No seed twice, nor any the detector has been built on.
+    old = {r.seed for r in pod_cases(q, dp) + clean_cases(q) + grr_cases(q, dp)}
+    seeds = [r.seed for r in exam + practice]
+    assert len(set(seeds)) == len(seeds) and not old & set(seeds)
+    limit = {f: tolerance(fam, dp) for f, fam in q["families"].items()}
+    for r in exam:
+        extra = r.params["also"]
+        assert all(q["families"][x["family"]]["stage"] == r.stage for x in extra)
+        over = [x for x in extra if limit[x["family"]] is None or x["magnitude"] > limit[x["family"]]]
+        assert len(over) <= (0 if r.truth == "clean" else 1)
+    two = np.mean([any(limit[x["family"]] is None or x["magnitude"] > limit[x["family"]] for x in r.params["also"]) for r in bad])
+    assert 0.17 < two < 0.23
+    assert exam_cases(q, dp)[17] == exam[17]                                 # the same every time
+    drops = [r.params["count"] for r in bad if r.family == "spatter"]        # one drop must be found too
+    assert set(drops) == {1, 5} and 0.35 < drops.count(1) / len(drops) < 0.65
+
+
+def test_an_exam_modules_other_deviations_are_really_in_it():
+    from defectgen.config import load
+    from defectgen.dataset import exam_cases, injectors_of, load_dataset_params
+    from defectgen.detect import Reference
+    from defectgen.module import collect_labels, injected_plan
+    from defectgen.parts import load_all
+
+    q, dp, cfg = load_dataset_params(), load_detect_params(), load()
+    parts = load_all(cfg)
+    r = next(r for r in exam_cases(q, dp, "practice") if r.family == "good_pre_weld")
+    plan = injected_plan(r.stage, cfg, r.seed, injectors_of(r, q, dp, cfg, Reference(r.stage, cfg, parts=parts),
+                                                            np.random.default_rng(r.seed)), parts)
+    labels = json.loads(collect_labels(plan, r.seed, parts).to_json())
+    assert {d["cls"] for d in labels["defects"]} == {"busbar_pose", "busbar_liftoff", "carrier_seating"}
+    assert all(x["truth"] == "in_spec" and x["params"] for x in r.params["also"])
+
+
+def test_no_exam_defect_sits_on_a_part_that_is_not_there():
+    """A tilted terminal on a missing cell can't be found by any scanner: such a draw is refused."""
+    from defectgen.config import load
+    from defectgen.dataset import injectors_of, load_dataset_params
+
+    q, dp, cfg = load_dataset_params(), load_detect_params(), load()
+    for f, g, same in (("missing_cell", "terminal_tilt", ("k",)), ("missing_weld", "weld_arc", ("busbar", "cell"))):
+        refused = 0
+        for s in range(300):
+            fam = q["families"][f]
+            r = Recipe("t", f, fam["cls"], fam["stage"], fam["kind"], 1.0, s, "x",
+                       {"also": [{"family": g, "magnitude": 1.0}]})
+            try:
+                injectors_of(r, q, dp, cfg, None, np.random.default_rng(s))
+            except ValueError:
+                refused += 1
+                continue
+            other = r.params["also"][0]["params"]
+            assert [r.params[k] for k in same] != [other[k] for k in same]
+        assert 0 < refused < 100
+
+
+def test_an_exam_terminal_is_not_both_tilted_and_too_high():
+    """A tilted terminal is stood back on its cell, which undoes its height error: two practice
+    modules were labelled with a defect they did not have (fixlist F29)."""
+    from defectgen.config import load
+    from defectgen.dataset import injectors_of, load_dataset_params
+
+    q, dp, cfg = load_dataset_params(), load_detect_params(), load()
+    refused = 0
+    for s in range(300):
+        r = Recipe("t", "terminal_height", "terminal_height", "pre_busbar", "tolerance", 0.2, s, "x",
+                   {"also": [{"family": "terminal_tilt", "magnitude": 0.03}]})
+        try:
+            injectors_of(r, q, dp, cfg, None, np.random.default_rng(s))
+        except ValueError:
+            refused += 1
+            continue
+        other = r.params["also"][0]["params"]
+        assert (r.params["k"], r.params["polarity"]) != (other["k"], other["polarity"])
+    assert 3 < refused < 40                                                 # 1 in 24
+
+
+def test_a_missing_weld_does_not_renumber_the_others():
+    """A missing weld is not among the labels' stitches, but the report still counts its place."""
+    from defectgen.config import load
+    from defectgen.dataset import measured, number_seams
+
+    cfg = load()
+    labels = {"seams": [{"busbar_index": b, "cell_index": c} for b, c in _seam_pairs(cfg) for _ in range(2)]}
+    whole = [dict(s) for s in labels["seams"]]
+    del labels["seams"][4:6]                                                # both stitches of the third joint
+    number_seams(labels, cfg)
+    assert [s["index"] for s in labels["seams"]] == [0, 1, 2, 3] + list(range(6, 48))
+    b, c = whole[10]["busbar_index"], whole[10]["cell_index"]
+    r = Recipe("t", "weld_arc", "weld_arc", "post_weld", "tolerance", 0.2, 1, "x", {"busbar": b, "cell": c})
+    report = type("R", (), {"measurements": {"seams": {i: {"sagitta": i / 100} for i in range(48)}}})
+    assert measured(report, r, labels, cfg) == pytest.approx(0.11)          # stitches 10 and 11

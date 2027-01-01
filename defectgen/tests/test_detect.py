@@ -539,11 +539,39 @@ def test_a_locally_bowed_strip_does_not_move_the_datum(kind):
     bow = np.abs(scan[:, along] - 10.0) < 20.0
     scan[bow, across] += 0.2 * np.cos((scan[bow, along] - 10.0) / 20.0 * np.pi / 2)
     offset, slope = _strip_offset(gold, scan, across, at, 2.0, 0.05)
-    # The bow's shallow flanks, within a sample spacing of the line, stay in:
-    # a few um on a 200 um bow (one outline round the whole strip: 100 um).
+    # The bow's shallow flanks, within a sample spacing of the line, stay in where
+    # the edge sits on the sampling grid, as here (no noise): a few um on a 200 um
+    # bow (one outline round the whole strip: 100 um).
     assert offset == pytest.approx(-(dx, dy)[across], abs=5e-3)
     # Yaw to within 20 urad: under 4 um at the module's far corner (177 mm).
     assert slope == pytest.approx(th if across == 0 else -th, abs=2e-5)
+
+
+@pytest.mark.parametrize("bow_mm, centre", [(0.02, 10.0), (0.06, 10.0), (0.095, 130.0), (0.3, -150.0)])
+def test_a_bow_smaller_than_a_sample_does_not_move_the_datum(bow_mm, centre):
+    """A bow under a sample spacing (0.1 mm) used to stay in, and the noise of two outermost points
+    moved every bin: the module lined up 0.008 mm off, and every cell read that much wrong (fixlist F26)."""
+    from defectgen.detect import _strip_offset
+
+    rng = np.random.default_rng(5)
+    gold = _strip_points((-160, 160), (74.0, 75.5), 0.05)
+    scan = gold + [0.03, -0.05]
+    near = np.abs(scan[:, 0] - centre) < 33.0
+    scan[near, 1] += bow_mm * np.clip(1.6 * np.cos((scan[near, 0] - centre) / 33.0 * np.pi / 2), 0, 1)
+    scan += rng.normal(0, [0.0, 0.02], scan.shape)
+    offset, slope = _strip_offset(gold, scan, 1, 0.0, 2.0, 0.1)
+    assert offset == pytest.approx(0.05, abs=1.5e-3)
+    assert slope == pytest.approx(0.0, abs=1.5e-5)
+
+
+def test_a_sparse_strip_still_lines_up():
+    """Too few points for narrow slices (a snapshot at 0.4 mm): whole bins, as before."""
+    from defectgen.detect import _strip_offset
+
+    gold = _strip_points((-160, 160), (74.0, 75.5), 0.4)
+    offset, slope = _strip_offset(gold, gold + [0.0, 0.02], 1, 0.0, 2.0, 0.1)
+    assert offset == pytest.approx(-0.02, abs=1e-6) and slope == pytest.approx(0.0, abs=1e-9)
+    assert _strip_offset(gold[:6], gold[:6], 1, 0.0, 2.0, 0.1) is None
 
 
 def test_the_load_is_registered_once_from_each_strips_best_view():
@@ -865,3 +893,352 @@ def test_a_bead_read_by_one_capture_is_accounted_for_in_all(w, shape_read, repor
     findings = []
     det._regions(per, findings)
     assert [f.cls for f in findings] == (["spatter"] if reported else [])
+
+
+def _pad(rng, centre, yaw, pitch, noise, soft=0.15):
+    """A 17.5 x 34 mm pad as a laser line sees it: profiles `pitch` apart along X, points 0.07 mm
+    apart in each along Y, with lateral noise along the line only. Its long edges are rounded: over
+    the last `soft` mm, height noise decides which points still belong to the top face."""
+    x = np.arange(-15, 15, pitch) + rng.uniform(0, pitch)
+    y = np.arange(-25, 25, 0.07)
+    xy = np.stack(np.meshgrid(x, y, indexing="ij"), axis=-1).reshape(-1, 2)
+    c, s = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
+    own = (xy - centre) @ np.array([[c, -s], [s, c]])
+    top = 17.0 - rng.uniform(0, soft, len(xy))
+    xy = xy[(np.abs(own[:, 0]) < 8.75) & (np.abs(own[:, 1]) < top)]
+    return xy + np.c_[np.zeros(len(xy)), rng.normal(0, noise, len(xy))]
+
+
+def test_a_face_is_placed_by_the_mean_of_its_edges_not_its_outermost_point():
+    """Along the laser line, lateral noise moved a smallest enclosing rectangle by its one
+    outermost point: 0.005 mm (1 sigma) on a terminal, up to 5 % of the 0.2 mm limit (fixlist F25)."""
+    from defectgen.fit import edge_rect, min_area_rect
+
+    rng = np.random.default_rng(3)
+    old, new, old_yaw, new_yaw = [], [], [], []
+    for _ in range(30):
+        centre, yaw = rng.uniform(-0.2, 0.2, 2), rng.uniform(-0.3, 0.3)
+        xy = _pad(rng, centre, yaw, 0.1, 0.02)
+        rect = min_area_rect(xy)
+        better = edge_rect(xy, rect, 0.1, 0.6, 0.5, 0.005)
+        old.append(rect.cy - centre[1])
+        new.append(better.cy - centre[1])
+        old_yaw.append((rect.yaw_deg - yaw + 45) % 90 - 45)
+        new_yaw.append((better.yaw_deg - yaw + 45) % 90 - 45)
+        # Along the travel the edge sits on the profiles: a mean is no nearer, so it stays.
+        assert better.cx == pytest.approx(rect.cx, abs=1e-3)
+    assert np.std(new) < 0.5 * np.std(old), (np.std(new), np.std(old))
+    assert np.sqrt(np.mean(np.square(new_yaw))) < 0.6 * np.sqrt(np.mean(np.square(old_yaw))), (new_yaw, old_yaw)
+
+
+def test_edges_on_the_sampling_grid_are_recognised():
+    from defectgen.fit import on_grid
+
+    rng = np.random.default_rng(4)
+    steps = np.where(np.arange(150) < 60, 0.0, 0.1) + rng.normal(0, 0.0005, 150)
+    assert on_grid(steps, 0.005)
+    assert not on_grid(rng.normal(0, 0.02, 150), 0.005)
+
+
+@pytest.mark.parametrize("noise", [0.01, 0.02, 0.03])
+def test_a_faces_tilt_does_not_keep_the_seed_planes(noise):
+    """Points were picked once, near a plane through three of them. Near the band's width of
+    noise the fit kept that plane's tilt: 0.02 deg (7 % of the limit) at 0.02 mm (fixlist F27)."""
+    from defectgen.detect import Cloud, load_detect_params, measure_face
+
+    p = load_detect_params()
+    x, y = np.meshgrid(np.arange(-9.2, 9.2, 0.1), np.arange(-11, 11, 0.07), indexing="ij")
+    worst = 0.0
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        a, b = np.tan(np.radians(rng.uniform(-0.4, 0.4, 2)))
+        z = 100 + a * x + b * y + rng.normal(0, noise, x.shape)
+        z += 0.4 * (np.hypot(x - 4, y - 5) < 1.2)                 # a speck on it
+        face = measure_face(Cloud(np.c_[x.ravel(), y.ravel(), z.ravel()]), (0.0, 0.0), (9.25, 11.0), 100.0,
+                            (-1.0, 1.0), p, p["fit"]["band"])
+        true = np.array([-a, -b, 1.0]) / np.sqrt(a * a + b * b + 1)
+        worst = max(worst, float(np.degrees(np.arccos(min(1.0, abs(face.plane.normal @ true))))))
+    assert worst < 0.006
+
+
+def test_a_faces_plane_does_not_climb_a_weld_bead_beside_it():
+    """Re-picking points by the fit's own rms ran away: a pass at 60 degrees sees two narrow strips
+    of a busbar with a bead's flank beside them, and the plane ended 0.06 mm off, so the crater
+    ends of good welds read as spatter (31 Dec 2026, before F27 was finished)."""
+    from defectgen.detect import Cloud, load_detect_params, measure_face
+
+    p = load_detect_params()
+    x, y = np.meshgrid(np.arange(-20, 20, 0.2), np.arange(-6, 6, 0.03), indexing="ij")
+    rng = np.random.default_rng(1)
+    flank = np.clip((y - 1.2) / 4.8, 0, 1)                        # flat, then a slope 0.15 mm up
+    z = 100 + 0.15 * flank + rng.normal(0, 0.003, x.shape)
+    face = measure_face(Cloud(np.c_[x.ravel(), y.ravel(), z.ravel()]), (0.0, 0.0), (20.0, 6.0), 100.0,
+                        (-1.0, 1.0), p, p["fit"]["band"], shrink=0.5)
+    assert abs(face.plane.z(0.0, -3.0) - 100) < 0.004
+    assert np.degrees(np.arccos(min(1.0, abs(face.plane.normal[2])))) < 0.06
+
+
+def test_a_face_the_view_cannot_see_is_not_measured_on_what_stands_there():
+    """At 60 degrees a busbar's bright top returns nothing: the plane through its weld tops, 0.22 mm
+    up, was taken for the busbar. The golden capture shows the design, so its face is at the design's height."""
+    from defectgen.detect import Cloud, Measurer, load_detect_params
+
+    m = Measurer.__new__(Measurer)
+    m.p, m.band = load_detect_params(), 0.03
+    x, y = np.meshgrid(np.arange(-20, 20, 0.2), np.arange(-6, 6, 0.05), indexing="ij")
+    for z, seen in ((102.5, True), (102.72, False)):
+        m.gold_cloud = m.scan_cloud = Cloud(np.c_[x.ravel(), y.ravel(), np.full(x.size, z)])
+        assert (m.faces((0.0, 0.0), (20.0, 6.0), 102.5, (-1.0, 3.0)) is not None) == seen
+
+
+def test_a_reading_within_its_margin_of_the_limit_rejects_and_is_listed():
+    """The limit stays the drawing's; a reading closer to it than it can be off by rejects,
+    and is listed for a second look (fixlist F28)."""
+    from defectgen.detect import Detector, load_detect_params
+
+    d = Detector.__new__(Detector)
+    d.p, d._borderline = load_detect_params(), []
+    d.p["seam"]["arc_tol"], d.p["cell"]["pos_tol"] = 0.10, 0.20
+    d.p["margin"] = {"close_step": 0.05, "cell": {"pos_tol": 0.004}, "seam": {"arc_tol": [0.006, 0.02, 0.003]}}
+    over = lambda v, part, key, **k: d._over(v, part, key, "cap", "x", **k)
+    assert [over(v, "cell", "pos_tol") for v in (0.195, 0.197, 0.201, 0.25)] == [False, True, True, True]
+    assert [b["reading"] for b in d._borderline] == [0.197, 0.201]                 # 0.25 is clear
+    # A weld: read close, read by any other scan, and the mean of three close readings.
+    assert [over(-0.095, "seam", "arc_tol", step=0.03), over(0.085, "seam", "arc_tol", step=0.08),
+            over(0.095, "seam", "arc_tol", step=0.03, reads=3), over(0.098, "seam", "arc_tol", step=0.03, reads=3)] == \
+        [True, True, False, True]
+    # What something already found adds to a limit moves the limit, not the margin.
+    assert not over(0.24, "cell", "pos_tol", extra=0.05)
+
+
+def test_no_margin_is_as_wide_as_a_tenth_of_its_limit_on_close_readings():
+    """A margin rejects good parts too: a wide one hides a reading that should be made better."""
+    from defectgen.detect import load_detect_params
+
+    p = load_detect_params()
+    for part, keys in p["margin"].items():
+        for key, m in (keys.items() if isinstance(keys, dict) else ()):
+            assert 0 < (m[0] if isinstance(m, list) else m) <= 0.1 * p[part][key], (part, key)
+            assert not isinstance(m, list) or (len(m) == 3 and 0 < m[2] <= m[0]), (part, key)
+
+
+def test_a_busbar_is_placed_from_a_scan_that_places_its_ends():
+    """A sweep square to the module has a busbar's ends on its profile grid, where both can jump a
+    whole profile together: 0.1 mm of a 0.2 mm limit (fixlist F25). It sees more of the busbar, and
+    is still only the second choice."""
+    from types import SimpleNamespace as N
+
+    from defectgen.detect import Detector, Pair, load_detect_params
+    from defectgen.fit import Rect
+
+    d = Detector.__new__(Detector)
+    d.p = load_detect_params()
+
+    def view(name, support, fine, seen=1.0, spacing=0.1):
+        gold = N(rect=Rect(0.0, 0.0, 0.0, 148.4, 12.0, fine), n=1000)
+        return N(name=name), N(gold=N(spacing=spacing), busbars={0: Pair(N(n=1000 * seen), gold, support)}), None, None
+
+    best = lambda *views: (lambda b: b and b[0].name)(d._best(list(views), "busbars", 0, 0.20, fine=True))
+    square, turned = view("square", 9000, False), view("turned", 5000, True)
+    assert best(square, turned) == "turned"
+    assert best(square) is None                                              # then any scan will do
+    assert best(square, view("blind", 5000, True, seen=0.1)) is None
+    assert best(square, view("coarse", 5000, True, spacing=0.3)) is None
+
+
+@pytest.mark.parametrize("noise", [0.0, 0.02])           # the golden capture has none, a scan has
+@pytest.mark.parametrize("size", [(148.4, 12.0), (18.5, 22.0)])
+@pytest.mark.parametrize("across", [0.07, 0.0225])
+def test_only_a_turned_scan_places_a_part_inside_its_sampling(noise, size, across):
+    """On the points a scan really has. The first version of this flag asked whether every side was
+    averaged, which no scan's ever are: the rules that needed it were tested with it set by hand,
+    and never ran (fixlist F29)."""
+    from defectgen.fit import edge_rect, min_area_rect
+
+    f = load_detect_params()["fit"]
+    rng = np.random.default_rng(2)
+
+    def fine(turn):
+        u, v = np.meshgrid(np.arange(-80, 80, 0.1), np.arange(-15, 15, across), indexing="ij")
+        a = np.radians(turn)
+        xy = np.column_stack([u.ravel() * np.cos(a) - v.ravel() * np.sin(a), u.ravel() * np.sin(a) + v.ravel() * np.cos(a)])
+        xy = xy[(np.abs(xy[:, 0] - 0.013) < size[0] / 2) & (np.abs(xy[:, 1]) < size[1] / 2)]
+        past = np.abs(xy - [0.013, 0.0]) - (np.array(size) / 2 - 1.5)         # corners rounded to 1.5 mm
+        xy = xy[~((past > 0).all(axis=1) & (np.hypot(*past.T) > 1.5))]
+        line = np.array([-np.sin(a), np.cos(a)])                              # noise is along the laser line only
+        xy = xy + rng.normal(0, noise, (len(xy), 1)) * line if noise else xy
+        return edge_rect(xy, min_area_rect(xy), f["edge_strip"], f["edge_reach"], f["edge_clear"], f["edge_noise"]).fine
+    assert fine(1.0)
+    assert not fine(0.0) and not fine(0.02)                                   # square, or as far off as a pallet puts it
+
+
+def test_an_edge_half_on_one_line_and_half_on_the_next_does_not_place_a_part():
+    """A snapshot's points are 0.28 mm apart. A terminal's side lay on one line of them for 37 strips
+    and on the next for the other 37: the middle of the two is near neither, no strip counted as
+    straight, and the detector stopped with an error on a good module (fixlist F31)."""
+    from defectgen.fit import edge_rect, min_area_rect
+
+    f = load_detect_params()["fit"]
+    u, v = (g.ravel() for g in np.meshgrid(np.arange(-32, 33) * 0.284, np.arange(-38, 38) * 0.284 + 0.142, indexing="ij"))
+    xy = np.column_stack([u, v])[(v > 0) | (u < 32 * 0.284 - 0.1)]
+    rect = min_area_rect(xy)
+    placed = edge_rect(xy, rect, f["edge_strip"], f["edge_reach"], f["edge_clear"], f["edge_noise"])
+    assert not placed.fine
+    assert np.allclose([placed.cx, placed.cy, placed.ex, placed.ey], [rect.cx, rect.cy, rect.ex, rect.ey])
+
+
+def test_the_fixed_station_places_every_busbar_of_the_real_module(refs):
+    """The flag above on the module's own shape. Rounded corners made it False for every busbar in
+    every real scan, so after welding none of 980 readings came from the fixed scanner and 1 in 100
+    was a whole profile off. A real 0.3 mm drop beside one was lost to that (fixlist F31)."""
+    from defectgen.coverage import fixed_baseline
+    from defectgen.detect import Measurer, _face_ok
+
+    ref, p, v = refs("post_weld"), load_detect_params(), fixed_baseline(CFG)
+    turned = Capture.from_scan(line_scan(ref.scene, "line_scan", v.pose, v.length), "fixed")
+    square = Capture.from_scan(line_scan(ref.scene, "profilometer", looking_down(-85.0, CFG.terminal_y, CFG.z_terminal_top + 245.0),
+                                         170.0), "sweep")
+    for cap, want, least in ((turned, True, 5), (square, False, 1)):
+        m = Measurer(ref, cap, ref.golden(cap), p, 0.01)
+        m.run_busbars()
+        seen = [b.gold.rect.fine for b in m.busbars.values() if _face_ok(b.scan, b.gold, p)]
+        assert len(seen) >= least and all(f is want for f in seen), (cap.name, seen)
+
+
+def _lumps_of_two_scans(finer_sees_it):
+    """What `_lumps` reports of a 0.2 mm lump only the fixed scanner's reading of a bead has, when the
+    arm's four times denser points there do or don't have a surface as high."""
+    from types import SimpleNamespace as N
+
+    from defectgen.detect import Detector
+
+    rng = np.random.default_rng(1)
+    spot = np.array([[x, y, 102.9] for x in (0.0, 0.1, 0.2) for y in (0.0, 0.08, 0.16)]) + rng.normal(0, 0.01, (9, 3))
+    over = spot[:, 2] - 102.7                                        # the bead's own surface is at 102.7
+    lump = {"lo": spot.min(0).tolist(), "hi": spot.max(0).tolist(), "height": float(over.max()), "area": 0.06,
+            "points": 9, "at": spot, "over": over}
+    gx, gy = np.mgrid[-0.5:0.7:0.05, -0.5:0.7:0.02]
+    high = (np.hypot(gx - 0.1, gy - 0.08) < 0.2) * 0.2 * finer_sees_it
+    dense = np.column_stack([gx.ravel(), gy.ravel(), 102.7 + high.ravel()]) + rng.normal(0, 0.001, (gx.size, 3))
+    bead = lambda lumps, step: {9: N(scan={"lumps": lumps, "across_step": step}, gold=None)}
+    per = [(N(name="fixed", points=spot), N(seams=bead([lump], 0.08)), None, None),
+           (N(name="arm", points=dense), N(seams=bead([], 0.02)), None, None)]
+    findings = []
+    Detector.__new__(Detector)._lumps(per, findings)
+    return [(f.cls, f.capture) for f in findings], per, lump
+
+
+def test_a_drop_only_the_coarser_scan_sees_is_reported():
+    """The arm's finer scan took a 0.3 mm drop on a weld's end for more weld; the fixed scanner had
+    it, and was not believed (fixlist F28). The drop's surface is in the arm's points all the same."""
+    from defectgen.detect import Detector
+
+    found, per, lump = _lumps_of_two_scans(finer_sees_it=True)
+    assert found == [("spatter", "fixed")]
+    per[1][0].points = per[1][0].points[:3]                          # the finer scan hardly looked there
+    assert not Detector._denied(lump, per[1][0])
+
+
+def test_a_lump_the_finer_scan_has_nothing_at_is_noise():
+    """Seven to nine of the fixed scanner's noisy points made a lump of 0.14-0.16 mm on 2 of 204 good
+    modules. The arm's points at the same places lay on the bare weld (fixlist F31)."""
+    assert _lumps_of_two_scans(finer_sees_it=False)[0] == []
+
+
+def test_a_small_shift_counts_in_a_turned_scan():
+    """Half a sample was the rule for all. A cell 0.045 mm toward its side plate then stayed put in
+    the module as measured, and the sheet it had pushed out read as 108 specks of dirt (fixlist F29)."""
+    from defectgen.detect import Detector, load_detect_params
+
+    d = Detector.__new__(Detector)
+    d.p = load_detect_params()
+    assert d._still(False, 0.1) == pytest.approx(0.05)
+    assert 0.011 < d._still(True, 0.1) < 0.03
+    assert d._still(True, 0.02) == pytest.approx(0.01)                      # never coarser than before
+
+
+# -- drops at a weld's ends (fixlist F30) -----------------------------------------
+
+def _end_lumps(pattern, seed, **kw):
+    from defectgen.detect import end_lumps
+
+    return end_lumps(_stitch_reading(pattern, seed, **kw), _stitch_reading(pattern, 0), load_detect_params()["seam"])
+
+
+@pytest.mark.parametrize("pattern", ["fixed", "arm"])
+@pytest.mark.parametrize("along,across,radius,length", [
+    (-5.6, 0.15, 0.15, 12.0), (5.6, 0.5, 0.15, 12.0),           # on either end, on its middle and its flank
+    (6.1, -0.2, 0.2, 12.0), (-6.05, -0.7, 0.23, 12.0),          # just past it, and beside its corner
+    (5.1, 0.3, 0.2, 10.9)])                                     # on a weld that is a little short, and allowed to be
+def test_a_drop_on_a_beads_end_is_found(pattern, along, across, radius, length):
+    """All 8 drops missed on or beside welds by 31 Dec 2026 lay within 1 mm of an end, where the
+    drop rule did not look. A module has five; with one alone it would have passed."""
+    found = _end_lumps(pattern, 5, drop=(along, across, radius), length=length)
+    assert len(found) == 1
+    assert (found[0]["s"], found[0]["w"]) == pytest.approx((along, across), abs=0.2)
+
+
+@pytest.mark.parametrize("pattern", ["fixed", "arm"])
+@pytest.mark.parametrize("change", [
+    {}, {"arc_sagitta": 0.1}, {"drift_amp": 0.1}, {"width": 1.5}, {"width": 1.0}, {"height": 0.4},
+    {"height": 0.2}, {"length": 10.8}, {"length": 13.2}])
+def test_a_beads_end_within_tolerance_is_not_a_drop(pattern, change):
+    assert _end_lumps(pattern, 6, **change) == []
+
+
+@pytest.mark.parametrize("fine", [1.0, 0.225])           # rays as far apart both ways; the arm's, closer along its line
+@pytest.mark.parametrize("inside", [0.24, 0.3])
+def test_a_drop_just_inside_an_edge_is_known_to_stand_on_it(inside, fine):
+    """A 0.18 mm drop whose middle is 0.24 mm in from a busbar's edge was mostly outside the narrow
+    band where drops on edges are looked for, and inside the wider one where whatever is left is
+    put down to the edge: it fell between the two (fixlist F30)."""
+    from defectgen.detect import Capture, load_detect_params, residuals
+
+    from dataclasses import replace
+
+    gold, grid = _surface(lambda x: np.where(x * fine >= 7.5 * fine, 1.5, 0.0), rows=150, cols=150)
+    pts = gold.points.copy()
+    pts[:, 0] = 7.5 + (pts[:, 0] - 7.5) * fine                       # squeezed about the edge, along x
+    gold = replace(gold, points=pts, footprint=gold.footprint * fine)
+    d2 = 0.18 ** 2 - (pts[:, 0] - 7.5 - inside) ** 2 - (pts[:, 1] - 7.0) ** 2
+    scan = pts.copy()
+    scan[:, 2] += np.sqrt(np.maximum(d2, 0.0)) + np.random.default_rng(3).normal(0.0, 0.002, len(pts))
+    cap = Capture("toy", scan, gold.index, grid, np.eye(4)[None], {})
+    found = [g for g in residuals(cap, gold, load_detect_params(), misreg=0.05)[0] if g.kind == "raised"]
+    assert len(found) == 1 and found[0].proud
+    assert found[0].peak == pytest.approx(0.18, abs=0.03)
+
+
+def _beside_a_step(radius=0.0, out=0.0, moved=0.0, fine=0.225, seed=3):
+    """Regions found on a 1.5 mm step whose edge is at x = 7.5, with a drop of `radius` whose middle is
+    `out` mm beyond the edge on the lower side, or with the edge itself `moved` out that far."""
+    from dataclasses import replace
+
+    from defectgen.detect import Capture, load_detect_params, residuals
+
+    gold, grid = _surface(lambda x: np.where(x * fine <= 7.5 * fine, 1.5, 0.0), rows=150, cols=150)
+    pts = gold.points.copy()
+    pts[:, 0] = 7.5 + (pts[:, 0] - 7.5) * fine                       # closer together along the laser line
+    gold = replace(gold, points=pts, footprint=gold.footprint * fine)
+    scan = pts.copy()
+    scan[pts[:, 0] <= 7.5 + moved, 2] = 1.5
+    d2 = radius ** 2 - (pts[:, 0] - 7.5 - out) ** 2 - (pts[:, 1] - 7.0) ** 2
+    scan[:, 2] = np.maximum(scan[:, 2], np.sqrt(np.maximum(d2, 0.0)))
+    scan[:, 2] += np.random.default_rng(seed).normal(0.0, 0.002, len(pts))
+    cap = Capture("toy", scan, gold.index, grid, np.eye(4)[None], {})
+    return [g for g in residuals(cap, gold, load_detect_params(), misreg=0.05)[0] if g.kind == "raised"]
+
+
+@pytest.mark.parametrize("radius, out", [(0.209, 0.12), (0.15, 0.12), (0.3, 0.2), (0.15, 0.25)])
+def test_a_drop_at_the_foot_of_an_edge_is_not_the_edge(radius, out):
+    """It can't stand above a busbar's top, 1.5 mm higher, and lay within the band where whatever is
+    left is put down to the edge: the one bad module of 78 that passed (fixlist F31)."""
+    found = _beside_a_step(radius, out)
+    assert len(found) == 1 and found[0].proud
+    assert found[0].peak == pytest.approx(radius, abs=0.03)
+    assert found[0].location[1] == pytest.approx(7.0, abs=0.05)
+
+
+@pytest.mark.parametrize("moved", [0.0, 0.03, 0.05, 0.1, 0.2])
+def test_an_edge_out_of_place_is_no_drop_at_its_foot(moved):
+    assert not [g for seed in range(5) for g in _beside_a_step(moved=moved, seed=seed) if g.proud]

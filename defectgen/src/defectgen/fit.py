@@ -142,6 +142,7 @@ class Rect:
     yaw_deg: float
     ex: float
     ey: float
+    fine: bool = False        # no side lies along one line of the sampling grid (`edge_rect`)
 
     def corners(self) -> np.ndarray:
         c, s = np.cos(np.radians(self.yaw_deg)), np.sin(np.radians(self.yaw_deg))
@@ -187,6 +188,97 @@ def min_area_rect(xy: np.ndarray) -> Rect:
         yaw -= 90.0
         ex, ey = ey, ex
     return Rect(float(cx), float(cy), float(yaw), float(ex), float(ey))
+
+
+def on_grid(edge: np.ndarray, noise: float) -> bool:
+    """Do these edge points, in order along an edge, sit on the sampling grid?
+
+    Across a laser line, lateral noise scatters each slice's outermost point, and
+    a mean over slices places the edge far inside a sample. Along the travel
+    there is no such noise: neighbours agree to a micron and then jump by a whole
+    profile. A mean or a majority of those is no nearer the edge (fixlist F25, F26)."""
+    return bool(np.median(np.abs(np.diff(edge))) < noise)
+
+
+def edge_rect(xy: np.ndarray, rect: Rect, strip: float, reach: float, clear: float, noise: float,
+              min_strips: int = 8) -> Rect:
+    """`rect` with each side moved to the mean edge of the points along it.
+
+    A smallest enclosing rectangle rests on its outermost points, so one point
+    of lateral noise moves a side, and across a laser line there are hundreds to
+    draw it from: a terminal's centre read 0.005 mm off (1 sigma, 0.013 at worst)
+    where it reads 0.001 this way (fixlist F25). Each side is cut into strips
+    `strip` wide, `clear` of the corners; each strip gives its outermost point
+    within `reach` of the side, and the side is their mean without outliers.
+    A side whose points sit on the sampling grid (`on_grid`) stays where it was.
+    The sides that moved also give the rectangle's yaw, by lines through their
+    points: resting on two outermost points, a busbar's read 0.009 deg off (1 sigma,
+    9 % of its limit), and every weld on it is measured from there.
+
+    Every side then sits up to a sample inside the true edge, equally on opposite
+    sides. So opposite sides move together or not at all: with only one of them
+    moved, the centre would shift by half of that.
+
+    `fine` says whether the view can place this part inside its sampling: each side
+    crosses the grid, as every side does in a scan turned 1 degree. In a scan square
+    to the part a side lies along one grid line, and both ends of the part can jump to
+    the next one together: a full step, 0.1 mm."""
+    c, s = np.cos(np.radians(rect.yaw_deg)), np.sin(np.radians(rect.yaw_deg))
+    d = np.asarray(xy, float) - [rect.cx, rect.cy]
+    u, v = d @ np.array([c, s]), d @ np.array([-s, c])
+
+    def side(out, along, half_out, half_along):
+        near = (np.abs(along) < half_along - clear) & (out > half_out - reach)
+        if not near.any():
+            crosses.append(False)
+            return None
+        k = np.floor((along[near] + half_along) / strip).astype(int)
+        edge = np.full(k.max() + 1, -np.inf)
+        np.maximum.at(edge, k, out[near])
+        at = np.flatnonzero(np.isfinite(edge))
+        edge = edge[at]
+        if len(edge) < min_strips:
+            crosses.append(False)
+            return None
+        if on_grid(edge, noise):
+            # Crossing the grid, the last point before the edge runs through a whole step and
+            # jumps back, again and again: it is anywhere in the step. Along one line it stays
+            # put, or jumps once: it is at one end of the step or the other.
+            # Only the straight part counts: a busbar's corners are rounded further in than `clear`,
+            # and a few strips 0.5 mm back hid the steps of the rest (fixlist F31).
+            straight = edge[np.abs(edge - np.median(edge)) <= strip]
+            if not len(straight):           # half on one line, half on the next: the median is between them
+                crosses.append(False)
+                return None
+            lo, hi = np.percentile(straight, [2, 98])
+            between = np.mean((straight > lo + 0.25 * (hi - lo)) & (straight < hi - 0.25 * (hi - lo)))
+            crosses.append(bool(hi - lo > noise and between > 0.25))
+            return None
+        crosses.append(True)
+        off = np.abs(edge - np.median(edge))
+        good = off <= max(4 * 1.4826 * np.median(off), strip)
+        at = (at[good] + 0.5) * strip - half_along
+        edge = edge[good]
+        spread = ((at - at.mean()) ** 2).sum()
+        slope = float((edge * (at - at.mean())).sum() / spread)
+        return float(edge.mean() - slope * at.mean()), slope, float(spread)
+
+    sides, turns, crosses = [], [], []
+    for out, along, a, b, sign in ((u, v, rect.ex / 2, rect.ey / 2, -1), (v, u, rect.ey / 2, rect.ex / 2, 1)):
+        hi, lo = side(out, along, a, b), side(-out, along, a, b)
+        if hi is None or lo is None:
+            sides.append((a, -a))
+            continue
+        sides.append((hi[0], -lo[0]))
+        turns += [(sign * hi[1], hi[2]), (-sign * lo[1], lo[2])]
+    yaw = rect.yaw_deg
+    if turns:
+        turn, weight = np.array(turns).T
+        yaw += float(np.degrees((turn * weight).sum() / weight.sum()))
+    (u1, u0), (v1, v0) = sides
+    uc, vc = (u1 + u0) / 2, (v1 + v0) / 2
+    return Rect(float(rect.cx + uc * c - vc * s), float(rect.cy + uc * s + vc * c), yaw,
+                float(u1 - u0), float(v1 - v0), fine=all(crosses))
 
 
 def rigid_2d(src: np.ndarray, dst: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from defectgen.dataset import Runner, clean_cases, grr_cases, load_dataset_params, pod_cases
+from defectgen.dataset import Runner, clean_cases, exam_cases, grr_cases, load_dataset_params, pod_cases
 from defectgen.detect import load_detect_params
 
 HERE = Path(__file__).resolve().parent
@@ -178,7 +178,8 @@ def main() -> int:
 
     code_at_start, made_by = code_hash(), code_hash(accepted=False)
     q, dp = load_dataset_params(), load_detect_params()
-    recipes = {"pod": pod_cases(q, dp), "grr": grr_cases(q, dp), "clean": clean_cases(q)}
+    recipes = {"pod": pod_cases(q, dp), "grr": grr_cases(q, dp), "clean": clean_cases(q),
+               "practice": exam_cases(q, dp, "practice")}
     index = {(t, r.family, r.name): r for t, rs in recipes.items() for r in rs}
     from defectgen import regress as R
     for group in {c["family"] for c in want if c["tier"] == "regress"}:

@@ -54,6 +54,20 @@ tiers:
     seeds: 5                 # A  per (family, level); Wilson intervals need several
   clean:
     modules: 10              # A  per stage
+  exam:                      # new modules, run once on a detector that no longer changes (exam_cases)
+    bad: 3000                # D  no miss in 3000: at least 99.9 % found, at 95 % confidence (rule of three)
+    good: 1000               # A
+    size: [1.0, 3.0]         # A  x the limit, uniform: how far past it a bad part is
+    second: 0.2              # A  share of the bad ones with a second defect
+    single: 0.5              # D  share of the weld-drop modules with one drop, not five
+    spread: 0.25             # S  sigma of ordinary in-spec deviations, x the limit (Cpk 1.33, the usual car-industry floor)
+  practice:                  # drawn the same way from other seeds, to try the exam out before the freeze
+    bad: 540                 # A  raising these adds modules, it does not change the first ones
+    good: 300                # A  many good ones: the exam allows 5 rejected in 1000
+    size: [1.0, 3.0]
+    second: 0.2
+    single: 0.5
+    spread: 0.25
   grr:                       # AIAG crossed study: parts x appraisers (pallet loads) x trials (noise)
     parts: 10                # S  AIAG MSA 4th ed. typical 10 parts
     loads: 3                 # S  ... 3 appraisers

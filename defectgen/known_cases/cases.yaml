@@ -322,3 +322,12 @@ cases:
   # real drops at a bead's edge, seen best by the same 60 degree sweeps: F24 must not excuse them
   - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L5_0.3_s2", outcome: "hit", fa: 0, other: 0, meas: null, src: [F24]}
   - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L5_0.3_s3", outcome: "hit", fa: 0, other: 0, meas: null, src: [F24]}
+  # 31 Dec 2026: a 0.007 mm "drop" on a good weld (F28); a drop only the fixed scanner sees (F28); welds just past
+  # their limit, flown again and averaged (F28); cells 0.04-0.05 mm off, the side plate's bulge read as dirt (F29);
+  # drops on a weld's end (F30)
+  - {setup: "fixed+arm", tier: "pod", family: "short_weld", name: "L1_0.08_s4", outcome: "pass", fa: 0, other: 0, meas: null, src: [F28]}
+  - {setup: "fixed+arm", tier: "pod", family: "width_deviation", name: "L2_0.22_s4", outcome: "hit", fa: 0, other: 0, meas: null, src: [F28]}
+  - {setup: "fixed+arm", tier: "practice", family: "good_pre_busbar", name: "g0084", outcome: "clean_ok", fa: 0, meas: null, src: [F29]}
+  - {setup: "fixed+arm", tier: "practice", family: "terminal_tilt", name: "b0003", outcome: "hit", fa: 0, meas: null, src: [F29]}
+  - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L4_0.2_s0", outcome: "hit", fa: 0, other: 0, meas: null, src: [F30]}
+  - {setup: "fixed+arm", tier: "pod", family: "spatter", name: "L4_0.2_s4", outcome: "hit", fa: 0, other: 0, meas: null, src: [F30]}

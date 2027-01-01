@@ -1022,5 +1022,183 @@ Taking the lean out adds the noise of the tilt reading to a cell's position: 0.0
 fails the three new ones that cover these faults. The drops in the table include two at a weld's edge that only
 the 60° sweeps report, the ones F24 could have hidden. 7 known cases added (283 now).
 
-**Still open.** The 0.007 mm false drop (short_weld L1_0.08_s4, fixed + arm) and one false 6-point lump on a
-good weld (seam_deviation L0_0.125_s4, fixed scanner).
+~~**Still open.** The 0.007 mm false drop (short_weld L1_0.08_s4, fixed + arm) and one false 6-point lump on a
+good weld (seam_deviation L0_0.125_s4, fixed scanner).~~ — **both gone in V7G, 1 Jan 2027** (F28, F31).
+
+
+### F25–F28 — Readings near a limit: better edges, a margin, a second look (31 Dec 2026)
+
+V6G let no bad module through, but some only just. Two copies of the same defect could read 6 % of the limit
+apart, so a part barely past its limit could have passed. Three things were done about it: find out why
+readings are off and fix that (F25–F27), reject slightly before each limit, by as much as a reading can still
+be off (F28), and scan a weld again when its reading is that close (F28).
+
+**F25 — edges read from one point.** A terminal or busbar was placed by the smallest rectangle around its
+points. That rectangle rests on the outermost ones, so the noisiest single point decided where the edge was.
+Now each side is the mean of the outermost points in 0.1 mm strips along it (`edge_rect`), hundreds of them on
+a busbar, and its yaw comes from the same points. This only works across the laser line, where the noise is.
+Along the travel, points sit on the 0.1 mm grid of profiles and averaging gains nothing, so there an edge
+stays as it was (`on_grid`). The fixed scanner is turned 1° (F14) and gets the gain in both directions.
+
+The same grid caused a rarer fault. A busbar is a whole number of profiles long, so in the arm's straight
+passes both its ends can cross a grid line together, and it then reads 0.1 mm off, half its limit. That was
+the case for 21 of 1,225 busbar readings in V6G, all after welding. A busbar is now placed from a scan whose
+lines cross its ends at an angle (`Rect.fine`), as the turned fixed scanner's do, if there is one. (After welding
+this did nothing until F31.)
+
+**F26 — lining up on the side plates.** The scan is lined up on the housing's side plates first, from one
+outermost point every 2 mm. Those are now medians over 0.1 mm slices, and the line through them starts from
+the straightest half of the points, so a small bow in the sheet no longer pulls it. The worst line-up error on
+10 modules went from 0.008 mm to 0.0005 mm.
+
+**F27 — fitting a flat top.** Which points belong to a terminal's top was decided once, from a rough first
+plane. If that plane was slightly tilted, one side lost points and the tilt read short: 0.475° for a true
+0.496°. The points are now picked again from each new plane until nothing changes. How far from the plane a
+point may lie comes from the scan's own height noise. The first version took it from the fit itself and
+crept up the welds beside it; a test now covers that. From 60° a scan could also take a weld's top for the
+busbar's. A top more than 0.05 mm off its design height is now refused.
+
+**Reading errors, the same 10 cases per row at 0.8 and 1.1 × the limit, fixed + arm, % of the limit.**
+
+| | V6G, typical (rms) | V6G, worst | Now, typical | Now, worst |
+|---|---|---|---|---|
+| Cell position | 4.6 | 9.8 | 0.3 | 0.7 |
+| Terminal tilt | 2.8 | 5.9 | 0.6 | 1.3 |
+| Terminal height | 0.6 | 1.0 | 0.1 | 0.3 |
+| Busbar position | 1.0 | 2.1 | 0.3 | 0.6 |
+| Weld length | 2.1 | 3.4 | 2.2 | 3.7 |
+| Weld bow | 2.4 | 4.9 | 2.5 | 3.9 |
+| Weld width | 2.7 | 5.8 | 2.8 | 5.9 |
+
+Welds did not gain. Their errors are noise on a 1.25 mm wide bead, different in every scan. That is what the
+margin and the second look are for.
+
+**F28 — the margin.** The limits stay the drawing's. A reading rejects once it is closer to its limit than it
+can be off by (`margin` in `detect.yaml`; ISO 14253-1 calls this a guard band). Each margin is how far under
+the truth fixed + arm can read: mean error + 3 sigma. That is 1–3 % of the limit for parts, 8 % for a
+busbar's yaw, and 2–10 % for welds. The limits in other tools (correction, dataset labels) do not move.
+
+**F28 — the second look.** If the only thing between a module and a pass is a weld read within its margin of
+the limit, on either side, the arm flies that pass twice more, a third of a profile over each time, and the
+three readings are averaged. The mean is about √3 times steadier, so its margin is smaller. A module with any
+other finding is rejected without the extra passes. The first result and the extra passes are kept in the
+case's score (`second_look`).
+
+**Two old false alarms.** A raised or sunken region under 0.02 mm is no longer reported: the 0.007 mm false
+drop of short_weld L1_0.08_s4. The smallest real dent found in V6G read 0.059. The false 6-point lump on the
+fixed scanner (seam_deviation L0_0.125_s4) stays. Trusting only the scan that samples a weld finest removed
+it, but lost a real drop: the arm took a 0.3 mm drop on a weld's end for more weld, and only the fixed scanner
+had it, also with 6 points (0.22 mm high, against 0.19 for the false one). Rejecting one good module in
+several hundred is the better mistake.
+
+### F29 — What the practice exam showed (31 Dec 2026)
+
+The exam (`exam_cases`, 4,000 new modules, run once on a frozen detector) has something no dataset had: several
+parts slightly off at once, inside their limits, on good modules too. A practice exam, drawn the same way from
+other seeds, tries it out first. Its first 198 modules, fixed + arm:
+
+| | Modules | Result |
+|---|---|---|
+| Bad | 106 | all rejected |
+| Labelled bad, but not | 2 | passed, rightly |
+| Good | 90 | 89 passed, 1 rejected |
+
+**A small shift taken for dirt (detector).** A cell moved toward its side plate pushes the sheet out. The
+detector builds that bulge into the module it expects, but only for a shift over half a sample, 0.05 mm,
+because smaller ones used to be noise. A cell 0.043–0.050 mm off was read exactly and then ignored, and the
+bulge showed up as up to 123 specks of dirt: on one good module and on three bad ones. Since F25 a shift reads
+to 0.005 mm, so in a turned scan anything over 0.02 mm now counts (`edge_still`).
+
+The first version of this and of the busbar rule in F25 did nothing. Both asked whether every edge had been
+averaged, and in a real scan the ends never are. Their tests set that flag by hand. It now asks whether the
+edge points are spread over the whole sampling step, and its test uses the points a scan really has.
+
+**A label without its defect (generator).** Two modules were labelled with a terminal 0.22 and 0.26 mm too low
+and read as perfect. They were: the same terminal had also been given a slight tilt, and a tilted terminal is
+stood back on its cell, which undid the height. Such a draw is now refused, as is a defect on a cell or weld
+that is missing. Every other deviation in the 198 modules was compared with its reading, and all are there.
+
+**Numbering (scoring).** A missing weld is not in the labels, and every weld after it was looked up under the
+wrong number. Verdicts were right, the readings kept for later analysis were not.
+
+### F30 — Drops at a weld's ends (31 Dec 2026)
+
+A module in the datasets has five drops, and any of them rejects it. Counted one by one, fixed + arm missed 14
+of 110 (0.15–0.30 mm radius). So of modules with a single drop, about one in eight would have passed. Half of
+the exam's weld-drop modules now have only one (`single`).
+
+| Where the 14 were | Missed | Why |
+|---|---|---|
+| On or beside a weld, within 1 mm of its end | 8 of 8 there | the drop rule left the ends out: a weld's shape changes there |
+| At a busbar's edge or foot | 6 | see below |
+
+**The fix** (`end_lumps`). The perfect module's scan has the same weld ends. It is laid over the scan's,
+carried by this weld's own path, width and height, and slid to where this weld really stops, since a weld may
+end a millimetre early and be fine. Whatever stands 0.12 mm above it in one spot is a drop. How noisy the scan
+is there is measured on the slopes of the same end: the fixed scanner is five times noisier in a weld's
+crater than on the flat.
+
+**The other six.** Not all had the same cause.
+
+| Drop | Why it was missed | Done |
+|---|---|---|
+| 0.18 mm, 0.24 mm in from a busbar's edge | fell between two rules: too far in for the one that looks for drops on edges, near enough for the one that puts leftovers down to the edge | both now use the same 0.25 mm, measured in mm (`beside_edge`): the arm's points are 0.02 mm apart one way and 0.1 the other, so counting points did not measure it |
+| 0.22 mm, 2.4 mm from a weld that was itself 0.53 mm out of place | put down to that weld's finding | left: this can only happen on a module that is already rejected |
+| on a cell cap beside a terminal, or in the shadow of a busbar's end | no laser point reached it, in any scan | open, below |
+
+### F31 — What the last check before V7G showed (31 Dec 2026)
+
+All 289 known cases passed. Of 297 other modules, fixed + arm, one bad one went through and two good ones were
+rejected, so V7G waited. Counting drops one by one (146, 7 missed) turned up a third fault.
+
+**A drop at a busbar's foot.** The module's only defect was a 0.21 mm drop on a terminal, 0.12 mm from a busbar's
+side. The arm saw it with 27 points, 0.20 mm high, and the detector put it down to the busbar's edge: anything
+raised within 0.25 mm of an edge is, unless it stands above both faces (F21). A drop at the foot never can, as the
+busbar's top is 1.5 mm up. But an edge is off by 0.05 mm and one sample at most, and the drop reached 0.33 mm out.
+What lies beyond that reach, is compact, and stays below the upper face is now a drop (`foot_region`). In the
+tests an edge moved by 0.03–0.2 mm gives none.
+
+**Lumps that are noise.** Both good modules had 7–9 points of the fixed scanner's noise on a weld, 0.14 and
+0.16 mm high. The arm had points four times closer together at the same places, on the bare weld. A lump is now
+dropped if a finer scan has points beside at least 70 % of its own and they lie lower by more than half its height
+(`_denied`). This is not the rule F28 took out, which believed the finer scan's *verdict*. A real drop's surface
+is among both scans' points, so it stays.
+
+**A busbar one profile off, again.** F25's rule asks which scans cross a busbar's ends at an angle. It looked at all
+the edge points of an end, and the rounded corners, up to 0.5 mm back, hid the steps of the straight part. So
+the answer was "none" for every busbar after welding: 0 of 980 readings came from the fixed scanner, and 11 were
+0.1 mm off, half the limit. The detector built that shift into the module it expected, which hid a real 0.3 mm
+drop beside the busbar. Only the straight part counts now. The old test used square corners; the new one runs
+the real module's shape through the scanner model, and both fail on the old rule.
+
+**An edge half on one line, half on the next.** The first version of that last fix stopped the detector with an
+error on a good module. A camera snapshot's points are 0.28 mm apart, and one terminal's side lay on one line of
+them for 37 strips and on the next for the other 37. The median of those is halfway, near neither, so no strip
+counted as straight. Such an edge can't place a part, and now says so. In the module's 234 edges and another's
+189, all others are at least 70 % straight.
+
+**A green run with cases missing (check script).** The same error hit one known case, and its machine lost that one
+and the 10 after it. GitHub still showed the machine green, because the script did not look at how the known cases ended.
+It does now.
+
+With both fixed, all 289 known cases and 331 tests pass. 199 modules (184 from the practice exam) were run again with
+fixed + arm: every verdict is right, no false alarm, 141 of 146 drops found. Of the other five, four lie where the laser
+hardly reaches or not at all, and one is beside a weld that was already rejected (F30).
+
+**V7G, all 775 modules with the code of F23–F31.**
+
+| | V6G, fixed + arm | V7G, fixed + arm | V7G, fixed scanner alone |
+|---|---|---|---|
+| Bad modules rejected | 485 of 485 | 485 of 485 | 476 of 485 |
+| Good modules rejected | 4 of 245 | 0 of 245 | 1 of 245 |
+| Modules with a false alarm | 5 | 0 | 0 |
+| Drops found, 0.15–0.3 mm | 67 of 75 | 72 of 75 | |
+
+Not counted as good: five modules with the carrier 0.16 mm proud. That is within its limit, but it lifts the busbars past
+theirs, so they are rejected rightly (F1). Of the fixed scanner's nine, eight are dents on faces it can't see and one is a
+0.15 mm drop. Its one good module has a weld bowed 0.08 mm, which it read as 0.101 with a limit of 0.10; the arm reads it
+right. Four modules were given a second look.
+
+**Still open: drops no scan reaches.** Beside each terminal the carrier leaves a slot about 1 mm wide and 7 mm deep, and a
+busbar's end throws a 0.6 mm shadow. By the generator's spread of drops about the welds, 1.4 % land where fixed + arm
+can't see them.

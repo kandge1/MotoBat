@@ -55,7 +55,7 @@ import trimesh
 import yaml
 
 from .config import Config, load
-from .fit import Plane, Rect, fit_line, fit_plane, min_area_rect, ransac_plane, rigid_2d
+from .fit import Plane, Rect, edge_rect, fit_line, fit_plane, min_area_rect, on_grid, ransac_plane, rigid_2d
 from .groundtruth import Labels, Stage
 from .module import (
     busbar_length,
@@ -290,6 +290,12 @@ class Reference:
 # capture knows about each ray: end plates and cooling plate are cast, the
 # side plates are sheet (configs/materials.yaml).
 DATUM_MATERIALS = ("aluminium_cast", "aluminium_sheet")
+# mm off its line at which a stretch of a housing strip may still count as straight, however quiet the scan
+DATUM_FLAT = 0.004
+# in a capture's name: the same pass flown again, for a second look (dataset.second_look)
+AGAIN = "~"
+# most times a face's plane picks its points again (`measure_face`)
+PLANE_ROUNDS = 8
 
 
 def icp(src_pts: np.ndarray, dst_pts: np.ndarray, ref: "Reference", p: dict) -> tuple[np.ndarray, dict]:
@@ -399,7 +405,7 @@ def datum_strips(cloud_scan: "Cloud", cloud_gold: "Cloud", cfg: Config, p: dict,
         width = 2 * half[across]
         gc = np.array([g.rect.cx, g.rect.cy])
         line = _strip_offset(cloud_gold.src[g.idx, :2], cloud_scan.src[sc.idx, :2], across, gc[1 - across],
-                             p["icp"]["datum_bin"], spacing)
+                             p["icp"]["datum_bin"], spacing, p["fit"]["edge_strip"], p["fit"]["edge_noise"])
         if line is None:
             continue
         offset, slope = line
@@ -413,7 +419,7 @@ def datum_strips(cloud_scan: "Cloud", cloud_gold: "Cloud", cfg: Config, p: dict,
 
 
 def _strip_offset(gold_xy: np.ndarray, scan_xy: np.ndarray, across: int, at: float, bin_w: float,
-                  spacing: float) -> tuple[float, float] | None:
+                  spacing: float, slice_w: float = 0.1, noise: float = 0.005) -> tuple[float, float] | None:
     """Offset (golden - scan) of a strip's centreline across its width, at
     `at` along it, and that offset's slope along it -- from a robust line
     through per-bin centrelines, not one outline round the whole strip.
@@ -424,34 +430,65 @@ def _strip_offset(gold_xy: np.ndarray, scan_xy: np.ndarray, across: int, at: flo
     short (0.20 read 0.14 through a part view, 11 % lost in the fixed pass).
     Bins along the strip each give a centreline (midway between the two edges
     seen in the bin); a line is fitted to golden - scan, and bins further than
-    3 robust sigma from it (at least a sample spacing) are dropped and the
-    line refitted. A bow over a minority of the strip drops out. Returns None
-    if fewer than 5 bins are seen on both."""
+    3 robust sigma from it are dropped and the line refitted. Returns None if
+    fewer than 5 bins are seen on both.
+
+    Where the strip's width lies across the travel, its edges sit on the sampling
+    grid (`fit.on_grid`), and a bin counts as off the line only from a sample
+    spacing. Along the laser line that left the whole module up to 0.008 mm off, 4 %
+    of the shift of a cell in it: small bows stayed in, and each bin rested on its two
+    noisiest points (fixlist F26). There, a bin is the median over slices `slice_w`
+    wide, the line starts from the straight half of the strip (least median of
+    squares), and 3 sigma holds down to DATUM_FLAT."""
     along = 1 - across
 
-    def centres(xy):
-        k = np.floor(xy[:, along] / bin_w).astype(np.int64)
+    def centres(xy, width):
+        k = np.floor(xy[:, along] / width).astype(np.int64)
         order = np.argsort(k, kind="stable")
         k, v = k[order], xy[order, across]
         keys, start, count = np.unique(k, return_index=True, return_counts=True)
-        lo = np.minimum.reduceat(v, start)
-        hi = np.maximum.reduceat(v, start)
-        ok = count >= 4
-        return dict(zip(keys[ok].tolist(), ((lo + hi) / 2)[ok].tolist()))
+        mid = (np.minimum.reduceat(v, start) + np.maximum.reduceat(v, start)) / 2
+        return keys[count >= 4], mid[count >= 4]
 
-    g, s = centres(gold_xy), centres(scan_xy)
+    def bins(xy, fine):
+        if not fine:
+            return dict(zip(*(a.tolist() for a in centres(xy, bin_w))))
+        k, mid = centres(xy, width)
+        k = np.floor((k + 0.5) * width / bin_w).astype(np.int64)
+        return {int(b): float(np.median(mid[k == b])) for b in np.unique(k) if np.count_nonzero(k == b) >= 5}
+
+    if not len(gold_xy) or not len(scan_xy):
+        return None
+    width = max(slice_w, spacing)
+    mids = centres(scan_xy, width)[1]
+    fine = len(mids) >= 25 and not on_grid(mids, noise)
+    g, s = bins(gold_xy, fine), bins(scan_xy, fine)
     common = sorted(set(g) & set(s))
+    if len(common) < 5 and fine:            # too sparse for slices: whole bins
+        fine, g, s = False, bins(gold_xy, False), bins(scan_xy, False)
+        common = sorted(set(g) & set(s))
     if len(common) < 5:
         return None
     u = (np.array(common, float) + 0.5) * bin_w - at
     d = np.array([g[k] - s[k] for k in common])
-    keep = np.ones(len(u), bool)
-    for _ in range(3):
-        a = np.c_[np.ones(keep.sum()), u[keep]]
-        coef = np.linalg.lstsq(a, d[keep], rcond=None)[0]
+    keep, flat = np.ones(len(u), bool), spacing
+    if fine:
+        # Every line through two bins at least a third of the strip apart; the best leaves the
+        # smallest median error, whatever a bowed minority does.
+        flat = DATUM_FLAT
+        i, j = np.triu_indices(len(u), 1)
+        far = u[j] - u[i] >= (u[-1] - u[0]) / 3
+        i, j = i[far], j[far]
+        slope = (d[j] - d[i]) / (u[j] - u[i])
+        err = np.abs((d - d[i][:, None]) - slope[:, None] * (u - u[i][:, None]))
+        median = np.median(err, axis=1)
+        b = int(np.argmin(median))
+        keep = err[b] <= max(3 * 1.4826 * median[b], flat)
+    for _ in range(20 if fine else 3):
+        coef = np.linalg.lstsq(np.c_[np.ones(keep.sum()), u[keep]], d[keep], rcond=None)[0]
         r = d - (coef[0] + coef[1] * u)
         mad = 1.4826 * np.median(np.abs(r[keep] - np.median(r[keep])))
-        new = np.abs(r) <= max(3 * mad, spacing)
+        new = np.abs(r) <= max(3 * mad, flat)
         if new.sum() < 5 or (new == keep).all():
             break
         keep = new
@@ -658,6 +695,17 @@ class Face:
     idx: np.ndarray
 
 
+def height_noise(pts: np.ndarray, rows: np.ndarray) -> float:
+    """The height noise (1 sigma) of a patch, whatever its shape: from how far each point
+    stands off the middle of its two neighbours along the scan line. 0 if too few have both."""
+    order = np.argsort(rows)
+    rows, z = rows[order], pts[order, 2]
+    mid = np.flatnonzero((rows[2:] - rows[:-2]) == 2)
+    if len(mid) < 50:
+        return 0.0
+    return float(1.4826 * np.median(np.abs(z[mid + 1] - (z[mid] + z[mid + 2]) / 2)) / np.sqrt(1.5))
+
+
 def measure_face(cloud: Cloud, centre, half, z_nom: float, window, p: dict, band: float,
                  exclude=(), outline: bool = True, shrink=None) -> Face | None:
     """Fit the near-horizontal face nominally centred at `centre` with
@@ -673,14 +721,27 @@ def measure_face(cloud: Cloud, centre, half, z_nom: float, window, p: dict, band
     sx, sy = np.asarray(half, float) - np.broadcast_to(np.asarray(shrink, float), 2)
     cx, cy = centre
     zl, zh = z_nom + window[0], z_nom + window[1]
-    core, _ = cloud.box((cx - sx, cy - sy, zl), (cx + sx, cy + sy, zh))
-    core = core[_outside(core, exclude)]
+    core, rows = cloud.box((cx - sx, cy - sy, zl), (cx + sx, cy + sy, zh))
+    keep = _outside(core, exclude)
+    core, rows = core[keep], rows[keep]
     if len(core) < f["min_points"]:
         return None
     seed = ransac_plane(core, tol=band)
     if seed.sum() < f["min_points"]:
         return None
     plane, _ = fit_plane(core[seed], floor=band / 2)
+    # The seed is a plane through three points and what lies near it. Where the noise
+    # nears the band, a fit to those alone keeps most of the seed's tilt (0.02 deg at
+    # 0.02 mm), so the plane picks its points again until they settle (fixlist F27).
+    # How wide it reaches comes from this face's own noise, never from the fit's rms:
+    # beside a weld bead that took in the bead, grew, and took in more.
+    near, width = None, max(band, 4 * height_noise(core, rows))
+    for _ in range(PLANE_ROUNDS):
+        again = np.abs(plane.residual(core)) <= width
+        if near is not None and np.array_equal(again, near):
+            break
+        near = again
+        plane, _ = fit_plane(core[near], floor=band / 2)
     mx, my = np.asarray(half) + f["margin"]
     pts, idx = cloud.box((cx - mx, cy - my, zl), (cx + mx, cy + my, zh))
     keep = _outside(pts, exclude)
@@ -688,7 +749,8 @@ def measure_face(cloud: Cloud, centre, half, z_nom: float, window, p: dict, band
     on = np.abs(plane.residual(pts)) <= max(band, 4 * plane.rms)
     if on.sum() < f["min_points"]:
         return None
-    rect = min_area_rect(pts[on, :2]) if outline else None
+    rect = edge_rect(pts[on, :2], min_area_rect(pts[on, :2]), f["edge_strip"], f["edge_reach"],
+                     f["edge_clear"], f["edge_noise"]) if outline else None
     return Face(plane, rect, int(on.sum()), idx[on])
 
 
@@ -755,13 +817,23 @@ class Measurer:
             return None
         return Pair(fn(self.scan_cloud, *args, **kw), g, g.n if hasattr(g, "n") else 0)
 
+    def faces(self, centre, half, z_nom: float, window, band: float | None = None, **kw) -> Pair | None:
+        """A top face on both captures (`measure_face`), if this view sees it at all. The golden
+        capture is of the design, so its face is at the design's height. Where it is not, the view
+        saw something else: at 60 degrees a busbar's bright top sends no light back, and a plane
+        through the weld beads on it, 0.22 mm up, was taken for it (fixlist F27)."""
+        pair = self.both(measure_face, centre, half, z_nom, window, self.p, band or self.band, **kw)
+        if pair is None or abs(pair.gold.plane.z(*centre[:2]) - z_nom) > self.p["fit"]["design_height"]:
+            return None
+        return pair
+
     # Terminals and cells ---------------------------------------------------
 
     def run_terminals(self) -> None:
         cfg = self.cfg
         half = (cfg.terminal_d / 2, cfg.terminal_w / 2)
         for t in self.ref.labels.terminals:
-            pair = self.both(measure_face, t.centre[:2], half, t.top_z, (-0.75, 1.75), self.p, self.band)
+            pair = self.faces(t.centre[:2], half, t.top_z, (-0.75, 1.75), self.band)
             if pair is not None:
                 self.terminals[(t.cell_index, t.polarity)] = pair
 
@@ -842,7 +914,7 @@ class Measurer:
         for b in self.ref.labels.busbars:
             half = (busbar_length(cfg, b.kind) / 2, cfg.busbar_w / 2)
             top = b.underside_z + cfg.busbar_t
-            pair = self.both(measure_face, b.centre[:2], half, top, (-1.0, 3.0), self.p, self.band,
+            pair = self.faces(b.centre[:2], half, top, (-1.0, 3.0), self.band,
                              shrink=np.array([2.5, 1.0]))
             if pair is not None:
                 self.busbars[b.index] = pair
@@ -858,7 +930,7 @@ class Measurer:
             cover = [self.busbar_box(b, 0.75)]
             for k, pol in b.terminals:
                 t = next(t for t in self.ref.labels.terminals if t.cell_index == k and t.polarity == pol)
-                pair = self.both(measure_face, t.centre[:2], half, t.top_z, (-0.75, 0.6), self.p,
+                pair = self.faces(t.centre[:2], half, t.top_z, (-0.75, 0.6),
                                  self.band, exclude=cover, outline=False, shrink=np.array([1.0, 0.5]))
                 if pair is not None:
                     self.pads[(k, pol)] = pair
@@ -867,7 +939,7 @@ class Measurer:
         cfg = self.cfg
         cover = [self.busbar_box(b, 2.0) for b in self.ref.labels.busbars]
         half = (cfg.carrier_l / 2, cfg.carrier_w / 2)
-        pair = self.both(measure_face, (0.0, 0.0), half, cfg.z_carrier_top, (-0.6, 6.0), self.p,
+        pair = self.faces((0.0, 0.0), half, cfg.z_carrier_top, (-0.6, 6.0),
                          self.band, exclude=cover, outline=False, shrink=np.array([5.0, 5.0]))
         self.carrier = pair
 
@@ -884,6 +956,10 @@ class Measurer:
                 continue
             r, t = _rect_motion(bus.gold.rect, bus.scan.rect)
             m = measure_seam(self.scan_cloud, s, bus.scan.plane, bus.scan.rect, r, t, self.cfg, self.p)
+            if m is not None:
+                m["lumps"] += end_lumps(m, g, self.p["seam"])
+                del m["ends"]
+            del g["ends"]
             self.seams[i] = Pair(m, g, g["n"])
 
 
@@ -1011,7 +1087,7 @@ def measure_seam(cloud: Cloud, seam, plane: Plane, outline: Rect, r: np.ndarray,
     lumps = bead_lumps(s, w, h, mids, has, centre, crown, height, steps, q)
     for lump in lumps:
         spot = pts[lump.pop("rows")]
-        lump["lo"], lump["hi"] = spot.min(axis=0).tolist(), spot.max(axis=0).tolist()
+        lump["lo"], lump["hi"], lump["at"] = spot.min(axis=0).tolist(), spot.max(axis=0).tolist(), spot
     span = np.abs(s) <= length / 2
     toe = np.concatenate(toe_h) if toe_h else np.zeros(0)
     return {
@@ -1019,8 +1095,10 @@ def measure_seam(cloud: Cloud, seam, plane: Plane, outline: Rect, r: np.ndarray,
         "mids": mids, "has": has, "centre": centre, "width": width, "crown": crown, "area": area,
         "coverage": float(has[nominal].mean()) if nominal.any() else 0.0,
         "across_step": float(np.median(steps)) if steps else float("inf"),
-        "length": solid,
+        "length": solid, "height_med": height,
         "lumps": lumps,
+        # The points about its two ends, for `end_lumps`, which needs the golden bead's too.
+        "ends": tuple(a[np.abs(s) >= length / 2 - 3 * q["end_margin"]] for a in (s, w, h, pts)),
         "undercut": float(-np.percentile(toe, 2)) if len(toe) > 20 else 0.0,
         "deep": int((span & (h <= floor)).sum()),
         "nominal_length": length,
@@ -1051,7 +1129,7 @@ def bead_lumps(s, w, h, mids, has, centre, crown, height, steps, q: dict) -> lis
     since a sloping, dim flank is several times noisier than the crown.
 
     The last `end_margin` at each end is left out: there the shape does change
-    along the bead, and a drop on it is not reported.
+    along the bead, and `end_lumps` looks.
     """
     run = _longest_run(has)
     if run.stop - run.start < q["lump_path_bins"] or height < q["bead_min_h"]:
@@ -1084,18 +1162,26 @@ def bead_lumps(s, w, h, mids, has, centre, crown, height, steps, q: dict) -> lis
     sigma = np.interp(off, mid[good], sigma[good])
     weak = np.flatnonzero(over > np.maximum(q["lump_grow"] * sigma, q["lump_min_h"]))
     strong = over > np.maximum(q["lump_sigma"] * sigma, q["lump_min_h"])
-    if len(weak) < q["lump_points"]:
-        return []
-    # One lump: spots within a sample and a half of each other.
-    from scipy.sparse import coo_matrix
-    from scipy.sparse.csgraph import connected_components
-    from scipy.spatial import cKDTree
-
     # The coarser way the scan samples: across, or along from the area per point.
     # (Not from the gaps in sorted s: the scanner's 1 degree turn fills them in.)
     per_point = 2 * q["lump_reach"] * (at[-1] - at[0] - 2 * q["end_margin"]) / len(s)      # mm^2
     fine = max(float(np.median(steps)), 1e-3)
     pitch = max(fine, per_point / fine)
+    return [{"rows": (rows := np.flatnonzero(on)[idx]), "s": float(s[idx].mean()), "w": float(w[rows].mean()),
+             "height": float(over[idx].max()), "points": int(len(idx)), "area": float(len(idx) * per_point),
+             "over": over[idx]}
+            for idx in _spots(s, off, weak, strong, per_point, pitch, q)]
+
+
+def _spots(s, off, weak, strong, per_point: float, pitch: float, q: dict) -> list[np.ndarray]:
+    """The points `weak` in groups the size and shape of a drop: spots within a
+    sample and a half of each other, with at least two `strong` ones."""
+    if len(weak) < q["lump_points"]:
+        return []
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+
     pairs = cKDTree(np.column_stack([s[weak], off[weak]])).query_pairs(1.5 * pitch, output_type="ndarray")
     n_groups, label = connected_components(
         coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(weak), len(weak))), directed=False)
@@ -1107,9 +1193,97 @@ def bead_lumps(s, w, h, mids, has, centre, crown, height, steps, q: dict) -> lis
         size = np.array([np.ptp(s[idx]), np.ptp(off[idx])]) + pitch
         if size.max() > q["lump_max_size"] or size.max() > 3 * size.min():
             continue                                 # a ridge along the bead is its shape, not a drop
-        rows = np.flatnonzero(on)[idx]
-        out.append({"rows": rows, "s": float(s[idx].mean()), "w": float(w[rows].mean()),
-                    "height": float(over[idx].max()), "points": int(len(idx)), "area": float(len(idx) * per_point)})
+        out.append(idx)
+    return out
+
+
+def end_lumps(scan: dict, gold: dict, q: dict) -> list[dict]:
+    """Drops on or beside a bead's two ends, where `bead_lumps` can't look: its
+    shape changes along itself there (a round start, a crater at the stop).
+
+    The golden bead has the same ends. So: lay the golden end over the scan's,
+    carried by this bead's own path, width and crown as read further in, slide it
+    to where this bead really ends, and look for what stands above it. A bead may
+    end a millimetre early and still be in tolerance, so where it ends is fitted
+    too, by the least mean |difference| with each capped at `end_cap`: a drop is a
+    small part of the end and can't pull it far. (By how long the bead reads it
+    could not be done: a drop on the end reads as more bead.)
+
+    8 of the 8 drops missed on or beside welds up to 31 Dec 2026 lay within 1 mm
+    of an end, and none further in (fixlist F30)."""
+    from scipy.ndimage import map_coordinates
+    from scipy.spatial import cKDTree
+
+    bin_ = q["bin"]
+    a, b = _longest_run(scan["has"]), _longest_run(gold["has"])
+    if min(a.stop - a.start, b.stop - b.start) < 2 * q["lump_path_bins"] or \
+            min(scan["height_med"], gold["height_med"]) < q["bead_min_h"]:
+        return []
+    rise = scan["height_med"] / gold["height_med"]
+    wide = float(np.nanmedian(scan["width"][a]) / np.nanmedian(gold["width"][b]))
+    cell, reach, back = 0.04, q["lump_reach"], q["end_margin"] + 0.5       # mm: of the end's height map; how far
+    out = []                                                              # to either side, and into the bead, it goes
+    skip = int(np.ceil(q["end_margin"] / bin_))
+    for side in (-1.0, 1.0):
+        # d: along the bead, out of this end. The golden end's heights on a fine grid (d, across).
+        d0 = max(side * gold["mids"][b.start], side * gold["mids"][b.stop - 1]) + bin_ / 2
+        gs, gw, gh, _ = gold["ends"]
+        near = side * gs > 0
+        gd, gw, gh = side * gs[near] - d0, gw[near] - np.nanmedian(gold["centre"][b]), gh[near]
+        dd, ww = np.arange(-back - 0.7, 1.6, cell), np.arange(-reach - 0.4, reach + 0.4, cell)
+        if len(gd) < 200:
+            continue
+        far, idx = cKDTree(np.column_stack([gd, gw])).query(np.stack(np.meshgrid(dd, ww, indexing="ij"), -1), k=4)
+        weight = 1.0 / np.maximum(far, 1e-3) ** 2
+        end = (gh[idx] * weight).sum(-1) / weight.sum(-1)
+        slope = np.hypot(*np.gradient(end, cell))
+        # This bead's own path near this end: a line through its last bins further in.
+        inner = np.arange(a.start + skip, a.stop - skip)
+        inner = inner[np.argsort(-side * scan["mids"][inner])][:q["lump_path_bins"] + 1]
+        ok = np.isfinite(scan["centre"][inner])
+        if ok.sum() < 4:
+            continue
+        tilt, at = np.polyfit(side * scan["mids"][inner][ok] - d0, scan["centre"][inner][ok], 1)
+        s, w, h, pts = scan["ends"]
+        d = side * s - d0
+        mine = np.flatnonzero((d > -back - 1.5) & (d < 1.2) & (np.abs(w - at - tilt * d) < reach + 0.3))
+        if len(mine) < 200:
+            continue
+        d, off, z = d[mine], w[mine] - at - tilt * d[mine], h[mine]
+
+        def laid(e, c, what=end, at=slice(None)):
+            """The golden end's `what` under each point, for a bead ending at `e`, `c` off its path."""
+            return map_coordinates(what, [((d[at] - e) / wide - dd[0]) / cell, ((off[at] - c) / wide - ww[0]) / cell],
+                                   order=1, mode="nearest")
+
+        few = slice(None, None, max(len(d) // 600, 1))                      # enough to slide it by
+
+        def misfit(x):
+            here = d[few] > x[0] - back
+            return np.minimum(np.abs(z[few] - rise * laid(*x, at=few))[here], q["end_cap"]).mean()
+
+        best = (0.0, 0.0)
+        for step, n, m in ((0.1, 14, 0), (0.04, 3, 2), (0.015, 2, 2)):
+            best = min(((best[0] + i * step, best[1] + j * step) for i in range(-n, n + 1) for j in range(-m, m + 1)), key=misfit)
+        over, steep = z - rise * laid(*best), laid(*best, slope)
+        level = over[steep < 0.05]
+        flat = 1.4826 * np.median(np.abs(level if len(level) > 50 else over))
+        # On a slope the height is off by as much as the point is sideways, and a sloping, dim surface
+        # is noisier: 0.05 mm in the fixed scanner's view of a crater, 0.01 on the flat.
+        sloping = steep > 0.15
+        aside = 1.4826 * np.median(np.abs(over[sloping]) / steep[sloping]) if sloping.sum() > 50 else 0.0
+        sigma = np.hypot(flat, steep * max(aside, q["end_slip"]))
+        zone = (d > best[0] - back) & (d < best[0] + 1.0) & (np.abs(off - best[1]) < reach)
+        weak = np.flatnonzero(zone & (over > np.maximum(q["lump_grow"] * sigma, q["lump_min_h"])))
+        strong = over > np.maximum(q["lump_sigma"] * sigma, q["end_min_h"])
+        per_point = 2 * reach * (back + 1.0) / max(zone.sum(), 1)
+        fine = max(scan["across_step"], 1e-3)
+        for idx in _spots(d, off, weak, strong, per_point, max(fine, per_point / fine), q):
+            spot = pts[mine[idx]]
+            out.append({"s": float(side * (d[idx].mean() + d0)), "w": float(w[mine[idx]].mean()), "height": float(over[idx].max()),
+                        "points": int(len(idx)), "area": float(len(idx) * per_point),
+                        "lo": spot.min(axis=0).tolist(), "hi": spot.max(axis=0).tolist(),
+                        "at": spot, "over": over[idx]})
     return out
 
 
@@ -1145,7 +1319,8 @@ class Region:
     # classification's fraction tests also judge.
     core_scan_idx: np.ndarray = field(repr=False, default=None)
     core_gold_pts: np.ndarray = field(repr=False, default=None)
-    proud: bool = False      # stands above both faces of the edge it sits on (`stands_proud`, F21)
+    proud: bool = False      # stands above both faces of the edge it sits on (`stands_proud`, F21), or
+                             # clear of its foot (F31): not the edge, wherever a moved part put that
 
 
 def step_band(gold: Golden, grid: tuple, misreg: float, q: dict):
@@ -1370,6 +1545,7 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
     sd_at[common] = sd
 
     band = step_band(gold, cap.grid, misreg, q) if misreg is not None else None
+    steps = step_band(gold, cap.grid, 0.0, q) if band is not None else None
     eight = np.ones((3, 3), bool)
 
     def components(mask):
@@ -1382,6 +1558,29 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
         order = np.argsort(ids, kind="stable")
         cells, ids = cells[order], ids[order]
         return np.split(cells, np.flatnonzero(np.diff(ids)) + 1)
+
+    def beside_edge(group) -> bool:
+        """Does this small group reach within `edge_band` of an edge? What lies mostly
+        there is put down to the edge (Detector._regions), unless it stands proud of it
+        or clear of its foot. In mm: the arm's rays are 0.02 apart one way and 0.1 the
+        other, so rays don't measure it (fixlist F30)."""
+        group = group[gold_at[group] >= 0]
+        if len(group) < q["grow_strong_min"]:
+            return False
+        pts = gold.points[gold_at[group]]
+        side = np.abs(gold.axis[gold_at[group[0]]]) <= 0.5
+        if np.ptp(pts[:, side], axis=0).max() > q["edge_max_size"]:
+            return False
+        fine = float(np.median(gold.footprint[gold_at[group]])) / gold.spacing
+        k = int(np.ceil(q["edge_band"] / max(min(gold.spacing, fine), 1e-3))) + 1
+        rr, cc = group // cols, group % cols
+        box = (np.arange(max(rr.min() - k, 0), min(rr.max() + k + 1, rows))[:, None] * cols +
+               np.arange(max(cc.min() - k, 0), min(cc.max() + k + 1, cols))).ravel()
+        box = box[steps[box] & (gold_at[box] >= 0)]
+        if not len(box):
+            return False
+        away = np.linalg.norm(pts[:, None, side] - gold.points[gold_at[box]][None][:, :, side], axis=2).min(axis=1)
+        return bool(np.mean(away <= q["edge_band"]) > 0.1)
 
     def proud_region(group):
         """The drop or particle these raised rays on an edge belong to (F21), with
@@ -1445,6 +1644,67 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
                       (tuple(map(float, here.min(axis=0))), tuple(map(float, here.max(axis=0)))),
                       scan_at[cells], golden, float(band[cells].mean()), proud=True), cells
 
+    def foot_region(group):
+        """The drop at the foot of an edge that these raised rays belong to, or None.
+
+        It can't stand above both faces: a busbar's top is 1.5 mm up, a drop 0.2. But
+        an edge can only be off by `misreg` and one sample, and a drop reaches farther
+        out than that. So: of the group, the rays with no higher golden surface within
+        that reach, and below the higher face, since an edge that did move farther
+        reads that face's height. A 0.21 mm drop 0.12 mm from a busbar's side, seen by
+        27 of the arm's rays, was put down to the side (fixlist F31)."""
+        group = group[gold_at[group] >= 0]
+        if len(group) < q["min_points"]:
+            return None
+        axis = gold.axis[gold_at[group]].astype(float).mean(axis=0)
+        axis /= np.linalg.norm(axis)
+        rr, cc = group // cols, group % cols
+        across = lambda p: p - (p @ axis)[..., None] * axis                # without the part along the view
+        here = across(gold.points[gold_at[group]])
+        if np.ptp(here, axis=0).max() > q["edge_max_size"]:
+            return None
+
+        def pitch(step, same, along):
+            """Distance between neighbouring rays one way on the grid, in mm."""
+            n = group[(same + along < (rows if step == cols else cols))]
+            n = n[gold_at[n + step * along] >= 0] if len(n) else n
+            if not len(n):
+                return gold.spacing
+            return float(np.median(np.linalg.norm(
+                across(gold.points[gold_at[n + step * along]] - gold.points[gold_at[n]]), axis=1)))
+
+        by_row, by_col = max(pitch(cols, rr, 1), 1e-3), max(pitch(1, cc, 1), 1e-3)
+
+        def highest(mm):
+            """The highest golden surface (toward the sensor) within `mm` and a sample of each ray."""
+            a, b = 1 + int(np.ceil(mm / by_row)), 1 + int(np.ceil(mm / by_col))
+            r0, c0 = max(rr.min() - a, 0), max(cc.min() - b, 0)
+            r1, c1 = min(rr.max() + a + 1, rows), min(cc.max() + b + 1, cols)
+            at = gold_at.reshape(rows, cols)[r0:r1, c0:c1]
+            up = np.where(at >= 0, -(gold.points[at] @ axis), -np.inf)
+            return ndimage.maximum_filter(up, size=(2 * a + 1, 2 * b + 1), mode="constant", cval=-np.inf)[rr - r0, cc - c0]
+
+        level = -(gold.points[gold_at[group]] @ axis)
+        rise = r_at[group]
+        clear = (highest(misreg) < level + q["step_min"]) & \
+            (rise > np.maximum(q["k_sigma"] * sd_at[group], q["edge_min_rise"]))
+        if clear.sum() < q["min_points"]:
+            return None
+        if np.median((highest(q["edge_band"]) - level - rise)[clear]) < q["edge_min_rise"]:
+            return None
+        cells = group[clear]
+        wide = np.array([np.ptp(rr[clear]) * by_row + by_row, np.ptp(cc[clear]) * by_col + by_col])
+        area = float(gold.footprint[gold_at[cells]].sum())
+        if area < q["min_area"] or wide.max() > q["line_aspect"] * wide.min() or \
+                min(len(np.unique(rr[clear])), len(np.unique(cc[clear]))) < 2:
+            return None
+        there, golden = cap.points[scan_at[cells]], gold.points[gold_at[cells]]
+        return Region("raised", len(cells), area, float(r_at[cells].max()),
+                      gold.material_names[int(np.bincount(gold.material[gold_at[cells]]).argmax())], 0.0,
+                      tuple(map(float, there.mean(axis=0))),
+                      (tuple(map(float, there.min(axis=0))), tuple(map(float, there.max(axis=0)))),
+                      scan_at[cells], golden, float(band[cells].mean()), proud=True), cells
+
     def region(kind, group):
         """The region these grid cells make, or None if it fails a filter."""
         g = gold_at[group]
@@ -1506,7 +1766,9 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
         groups = components(mask)
         if kind == "raised" and band is not None:               # drops on edges first: each claims all its rays
             for group in groups:
-                if band[group].mean() > 0.5 and not taken[group].any() and (found := proud_region(group)) is not None:
+                if taken[group].any() or not (band[group].mean() > 0.5 or beside_edge(group)):
+                    continue
+                if (found := proud_region(group) or foot_region(group)) is not None:
                     regions.append(found[0])
                     taken[found[1]] = taken[group] = True
         for group in groups:
@@ -1715,6 +1977,7 @@ class Detector:
         # Each feature method records the correction that moves its part from
         # where it was designed to where it was measured.
         self._motions, self._bead_motions, self._shape_read = {}, {}, set()
+        self._borderline: list[dict] = []
         if self.stage == "pre_busbar":
             self._terminals_and_cells(per, findings, measurements, uncovered)
         else:
@@ -1746,23 +2009,55 @@ class Detector:
         self._regions(per, findings)
         if self.stage == "post_weld":
             self._lumps(per, findings)
+        if self._borderline:
+            measurements["borderline"] = self._borderline
         result = "NOK" if findings else ("INCOMPLETE" if uncovered else "OK")
         return DefectReport(self.stage, findings, measurements, uncovered, cap_info, detect_hash(),
                             {k: round(v, 2) for k, v in timings.items()}, result)
 
     # helpers ----------------------------------------------------------------
 
-    def _best(self, per, attr: str, key, tol: float | None = None):
+    def margin(self, part: str, key: str, step: float | None = None, reads: int = 1) -> float:
+        """How far short of the limit `p[part][key]` a reading already rejects: what
+        a reading near the limit can be off by (ISO 14253-1's guard band; fixlist F28).
+        Three values for a weld: [read by a scan sampling at least `close_step` fine
+        across it, read by any other, the mean of such a close scan and its repeats]."""
+        m = self.p["margin"].get(part, {}).get(key, 0.0)
+        if isinstance(m, (list, tuple)):
+            close = step is not None and step <= self.p["margin"]["close_step"]
+            m = m[2 if close and reads > 1 else 0 if close else 1]
+        return float(m)
+
+    def _over(self, value: float, part: str, key: str, capture: str, feature: str, extra: float = 0.0,
+              step: float | None = None, reads: int = 1) -> bool:
+        """Does this reading reject? The limit itself stays the drawing's (`extra`: what
+        something already found adds to it). A reading within the margin on either side
+        of the limit could be on the wrong side of it: it is listed, for a second look."""
+        limit, margin = self.p[part][key] + extra, self.margin(part, key, step, reads)
+        if margin and abs(abs(value) - limit) <= margin:
+            self._borderline.append({"feature": feature, "part": part, "limit_name": key, "reading": float(value),
+                                     "limit": float(limit), "margin": margin, "capture": capture})
+        return bool(abs(value) > limit - margin)
+
+    def _best(self, per, attr: str, key, tol: float | None = None, fine: bool = False):
         """The capture that saw feature `key` best, by golden support; with
-        `tol`, only among captures that can judge a position against it."""
+        `tol`, only among captures that can judge a position against it; with
+        `fine`, only among those that see the part and place it inside their sampling."""
         best = None
         for cap, m, _, _ in per:
             if tol is not None and not capable(m.gold, tol, self.p):
                 continue
             pair = getattr(m, attr).get(key)
+            if fine and pair is not None and not (pair.gold.rect.fine and _face_ok(pair.scan, pair.gold, self.p)):
+                continue
             if pair is not None and (best is None or pair.support > best[1].support):
                 best = (cap, pair, m)
         return best
+
+    def _still(self, fine: bool, spacing: float) -> float:
+        """A part read this far off or less may not have moved at all: half a sample where its
+        sides lie along the sampling grid, far less where they cross it (`edge_rect`)."""
+        return min(self.p["fit"]["edge_still"], spacing / 2) if fine else spacing / 2
 
     def _best_for_seam(self, per, i: int, tol: float):
         """The capture to read stitch `i` from: of those that see as much of it as
@@ -1772,7 +2067,7 @@ class Detector:
         a sweep across the same weld had it (fixlist F17)."""
         seen = []
         for cap, m, _, _ in per:
-            pair = m.seams.get(i)
+            pair = m.seams.get(i) if AGAIN not in cap.name else None
             if pair is not None and capable(m.gold, tol, self.p):
                 seen.append((cap, pair, m))
         if not seen:
@@ -1839,12 +2134,12 @@ class Detector:
             e, t = term[key], sites[key]
             loc = (t.centre[0], t.centre[1], t.top_z)
             box = self.ref.part_box(("terminal", *key))
-            tilted = e["tilt_deg"] > tq["tilt_tol"]
+            tilted = self._over(e["tilt_deg"], "terminal", "tilt_tol", e["capture"], f"terminal pin {e['pin']}")
             if tilted:
                 findings.append(Finding("terminal_tilt", e["tilt_deg"], loc, box, e["capture"],
                                         f"terminal pin {e['pin']}", {"tilt_deg": e["tilt_deg"], "dz": d}))
             rise = cfg.terminal_d / 2 * np.sin(np.radians(e["tilt_deg"])) if tilted else 0.0
-            if abs(d) > tq["height_tol"] + rise:
+            if self._over(d, "terminal", "height_tol", e["capture"], f"terminal pin {e['pin']}", rise):
                 findings.append(Finding("terminal_height", d, loc, box, e["capture"],
                                         f"terminal pin {e['pin']}", {"dz_vs_row": d}))
 
@@ -1905,10 +2200,13 @@ class Detector:
             c0 = np.array([cx, 0.0])
             dx, dy = (r @ c0 + tr) - c0
             # Only a shift the capture resolves moves the cell in the module
-            # as measured; moving it by sampling noise would leave a residual.
+            # as measured; moving it by sampling noise would leave a residual. Not moving
+            # it leaves one too: a cell 0.045 mm toward its side plate bulges the sheet by
+            # that much, 108 specks of "dirt" on a good module (fixlist F29).
             spacing = max(m.gold.spacing for c, m, _, _ in per
                           if c.name in {term[key]["capture"] for key in keys_here})
-            resolved = np.hypot(dx, dy) + np.radians(abs(dth)) * cfg.cell_w / 2 > spacing / 2
+            still = self._still(all(term[key]["fine"] for key in keys_here), spacing)
+            resolved = np.hypot(dx, dy) + np.radians(abs(dth)) * cfg.cell_w / 2 > still
             inplane = _planar(r, tr) if resolved else np.eye(4)
             self._motions[("cell", k)] = inplane
             for pol in ("pos", "neg"):
@@ -1917,7 +2215,8 @@ class Detector:
             cells[k] = {"capture": cap_name, "dx": float(dx), "dy": float(dy), "dyaw_deg": dth,
                         "terminals": len(keys_here),
                         "captures": sorted({term[key]["capture"] for key in keys_here})}
-            if np.hypot(dx, dy) > cq["pos_tol"] or abs(dth) > cq["yaw_tol"]:
+            off = self._over(np.hypot(dx, dy), "cell", "pos_tol", cap_name, f"cell {k}")
+            if self._over(dth, "cell", "yaw_tol", cap_name, f"cell {k}") or off:
                 findings.append(Finding("cell_placement", float(np.hypot(dx, dy)),
                                         (cx, 0.0, cfg.z_cell_bottom), box, cap_name, f"cell {k}",
                                         cells[k]))
@@ -1954,7 +2253,11 @@ class Detector:
         out, gaps = {}, {}
         self._gap_planes = {}
         for b in self.ref.labels.busbars:
-            best = self._best(per, "busbars", b.index)
+            # A sweep square to the module has a busbar's ends on its profile grid, and a busbar is a
+            # whole number of profiles long: now and then both ends jump together and it reads a full
+            # profile (0.1 mm) off along the travel. A turned scan does not (fixlist F25).
+            best = (self._best(per, "busbars", b.index, bq["pos_tol"], fine=True)
+                    or self._best(per, "busbars", b.index))
             if best is None:
                 uncovered.setdefault("busbar", []).append(b.index)
                 continue
@@ -1976,7 +2279,7 @@ class Detector:
             e["pose_measured"] = capable(m.gold, bq["pos_tol"], p)
             motion = _plane_motion(s.plane, g.plane, b.centre[0], b.centre[1])
             reach = np.hypot(dx, dy) + np.radians(abs(dyaw)) * max(g.rect.ex, g.rect.ey) / 2
-            if e["pose_measured"] and reach > m.gold.spacing / 2:   # resolved, not sampling noise
+            if e["pose_measured"] and reach > self._still(g.rect.fine, m.gold.spacing):
                 th = np.radians(dyaw)
                 r2 = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
                 gc, sc = np.array([g.rect.cx, g.rect.cy]), np.array([s.rect.cx, s.rect.cy])
@@ -1984,7 +2287,8 @@ class Detector:
             self._motions[("busbar", b.index)] = motion
             if not e["pose_measured"]:
                 uncovered.setdefault("busbar position", []).append(b.index)
-            elif np.hypot(dx, dy) > bq["pos_tol"] or abs(dyaw) > bq["yaw_tol"]:
+            elif any([self._over(np.hypot(dx, dy), "busbar", "pos_tol", cap.name, f"busbar {b.index}"),
+                      self._over(dyaw, "busbar", "yaw_tol", cap.name, f"busbar {b.index}")]):
                 findings.append(Finding("busbar_pose", float(np.hypot(dx, dy)), loc, box, cap.name,
                                         f"busbar {b.index}", e))
             # Gap at each terminal under it, from this same capture.
@@ -2001,7 +2305,7 @@ class Detector:
                 gaps[f"busbar {b.index} pin {t.pin}"] = {"capture": cap.name, "gap": gap}
                 if worst is None or gap > worst[0]:
                     worst = (gap, t)
-            if worst is not None and worst[0] > bq["gap_tol"]:
+            if worst is not None and self._over(worst[0], "busbar", "gap_tol", cap.name, f"busbar {b.index}"):
                 gap, t = worst
                 findings.append(Finding("busbar_liftoff", gap, (t.centre[0], t.centre[1], t.top_z), box,
                                         cap.name, f"busbar {b.index}", {"max_gap": gap, "at_pin": t.pin}))
@@ -2023,7 +2327,8 @@ class Detector:
         tilt = float(np.degrees(np.arccos(np.clip(s.normal @ g.normal, -1, 1))))
         meas["carrier"] = {"capture": cap.name, "dz": dz, "tilt_deg": tilt}
         self._motions[("carrier",)] = _plane_motion(s, g, 0.0, 0.0)
-        if abs(dz) > q["dz_tol"] or tilt > q["tilt_tol"]:
+        if any([self._over(dz, "carrier", "dz_tol", cap.name, "carrier"),
+                self._over(tilt, "carrier", "tilt_tol", cap.name, "carrier")]):
             box = _box((-cfg.carrier_l / 2, -cfg.carrier_w / 2, cfg.z_cell_top),
                        (cfg.carrier_l / 2, cfg.carrier_w / 2, cfg.z_carrier_top + 6))
             findings.append(Finding("carrier_seating", dz, (0.0, 0.0, cfg.z_carrier_top), box, cap.name,
@@ -2054,6 +2359,9 @@ class Detector:
             e = {"capture": cap.name, "coverage": s["coverage"], "length": s["length"],
                  "gold_length": g["length"]}
             found = []
+
+            def over(value, key):
+                return self._over(value, "seam", key, cap.name, name, step=g["across_step"], reads=e.get("reads", 1))
             # The largest busbar-to-pad gap under the stitch, from this same
             # capture: a busbar tilted on a chip opens toward one end, so its
             # ends, not its middle. Over a gap the melt runs down to bridge it
@@ -2067,28 +2375,32 @@ class Detector:
             if g["coverage"] > 0.5 and s["coverage"] < q["missing_coverage"] and s["deep"] < q["hole_points"]:
                 found.append(("missing_weld", 1.0))
             else:
-                e.update(bead_change(s, g, q))
-                if e["short"] > q["short_tol"] and not gapped:
+                # A second look: the same pass flown again. Its readings' noise is new, so the mean has less.
+                again = [m.seams[i] for c2, m, _, _ in per
+                         if c2.name.startswith(cap.name + AGAIN) and i in m.seams and m.seams[i].scan is not None]
+                reads = [bead_change(x.scan, x.gold, q) for x in (pair, *again)]
+                e.update({k: float(np.mean([x[k] for x in reads])) for k in reads[0] if all(k in x for x in reads)})
+                if again:
+                    e["reads"] = len(reads)
+                if not gapped and e["short"] > 0 and over(e["short"], "short_tol"):
                     found.append(("short_weld", e["short"]))
                 if "offset" in e:
                     self._shape_read.add(i)
                     offset, sag, drift = e["offset"], e["sagitta"], e["drift"]
                     width, crown = e["width_change"], e["crown_change"]
                     if not gapped:
-                        if abs(sag) > q["arc_tol"]:
+                        if over(sag, "arc_tol"):
                             found.append(("weld_arc", abs(sag)))
-                        if abs(offset) > q["offset_tol"]:
+                        if over(offset, "offset_tol"):
                             found.append(("seam_deviation", offset))
-                        if drift > q["drift_tol"]:
+                        if over(drift, "drift_tol"):
                             found.append(("weld_path_drift", drift))
-                        if abs(width) > q["width_tol"]:
+                        if over(width, "width_tol"):
                             found.append(("width_deviation", (1 + width) * self.cfg.weld_stitch_w))
-                    if crown < -q["crown_tol"]:
-                        found.append(("weld_underfill", -crown) if gapped else ("reinforcement", crown))
-                    elif crown > q["crown_tol"]:
-                        found.append(("reinforcement", crown))
-                e["undercut"] = s["undercut"] - g["undercut"]
-                if e["undercut"] > q["undercut_tol"]:
+                    if over(crown, "crown_tol"):
+                        found.append(("weld_underfill", -crown) if gapped and crown < 0 else ("reinforcement", crown))
+                e["undercut"] = float(np.mean([x.scan["undercut"] - x.gold["undercut"] for x in (pair, *again)]))
+                if e["undercut"] > 0 and over(e["undercut"], "undercut_tol"):
                     found.append(("weld_undercut", e["undercut"]))
                 e["deep"] = s["deep"] - g["deep"]
                 if e["deep"] >= q["hole_points"]:
@@ -2210,6 +2522,9 @@ class Detector:
                     frac = max(frac, edge_fraction(reg.core_scan_idx, reg.core_gold_pts))
                 if frac > 0.5 or (reg.on_step > 0.5 and not reg.proud):
                     continue
+                # Five sigma of a quiet scan is 0.007 mm, and no drop or dent is that shallow.
+                if np.isfinite(reg.peak) and abs(reg.peak) < q["min_peak"]:
+                    continue
                 cls = self._region_class(reg)
                 findings.append(Finding(cls, reg.peak if np.isfinite(reg.peak) else reg.area,
                                         reg.location, reg.bounds, cap.name, f"{reg.kind} region on {reg.material}",
@@ -2231,7 +2546,12 @@ class Detector:
     def _lumps(self, per, findings):
         """Drops on and beside beads (`bead_lumps`), from every capture that
         measured the bead. A bead with a finding of its own is left to it, and a
-        drop already reported, by another capture or by the residuals, is one drop."""
+        drop already reported, by another capture or by the residuals, is one drop.
+
+        The fixed scanner's noise makes a lump of 6 to 9 points, up to 0.19 mm, in one
+        good module of a hundred. Leaving lumps to the finest scan of a bead stops that,
+        but lost a real drop it took for the bead's end. So only the surface itself
+        counts against a lump (`_denied`, F31)."""
         taken = {f.feature for f in findings}
         for cap, m, _, _ in per:
             for i, pair in m.seams.items():
@@ -2241,6 +2561,10 @@ class Detector:
                 for lump in sc["lumps"]:
                     lo, hi = np.array(lump["lo"]), np.array(lump["hi"])
                     at = (lo + hi) / 2
+                    if any(self._denied(lump, c2) for c2, m2, _, _ in per
+                           if (p2 := m2.seams.get(i)) is not None and p2.scan is not None
+                           and p2.scan["across_step"] < 0.5 * sc["across_step"]):
+                        continue
                     if any(f.cls == "spatter" and np.all(at >= np.array(f.bounds[0]) - 0.5) and
                            np.all(at <= np.array(f.bounds[1]) + 0.5) for f in findings):
                         continue
@@ -2249,6 +2573,24 @@ class Detector:
                                             f"lump on seam {i}",
                                             {"area_mm2": lump["area"], "points": lump["points"],
                                              "peak_mm": lump["height"]}))
+
+    @staticmethod
+    def _denied(lump: dict, finer: Capture) -> bool:
+        """Does a finer scan show that nothing is there? It must have points beside most
+        of the lump's own, and those must lie lower by more than half of what the lump
+        stands up. A real drop's surface is in both scans, whatever either took it for."""
+        from scipy.spatial import cKDTree
+
+        at, over = lump["at"], lump["over"]
+        lo, hi = at.min(axis=0) - 0.1, at.max(axis=0) + 0.1
+        near = finer.points[np.all((finer.points[:, :2] >= lo[:2]) & (finer.points[:, :2] <= hi[:2]), axis=1)]
+        near = near[np.abs(near[:, 2] - at[:, 2].mean()) < 1.0]
+        if len(near) < len(at):
+            return False
+        beside = cKDTree(near[:, :2]).query_ball_point(at[:, :2], 0.08)
+        drop = np.array([a[2] - np.median(near[j, 2]) if len(j) else np.nan for a, j in zip(at, beside)])
+        seen = np.isfinite(drop)
+        return bool(seen.mean() >= 0.7 and np.median(drop[seen]) > 0.5 * np.median(over[seen]))
 
     @staticmethod
     def _absorbed(reg: Region, findings) -> bool:
@@ -2322,7 +2664,7 @@ def _terminal_entry(cap: Capture, pair, t, p: dict, height: float) -> dict:
                      xy=(s.rect.cx, s.rect.cy), gold_xy=(g.rect.cx, g.rect.cy),
                      # How far its tilt alone carries the top sideways off its seat.
                      lean=tuple(map(float, height * (s.plane.normal - g.plane.normal)[:2])),
-                     dyaw_deg=s.rect.yaw_deg - g.rect.yaw_deg)
+                     dyaw_deg=s.rect.yaw_deg - g.rect.yaw_deg, fine=g.rect.fine)
     return entry
 
 
