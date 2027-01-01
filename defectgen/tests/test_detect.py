@@ -1283,3 +1283,51 @@ def test_a_drop_at_the_foot_of_an_edge_is_not_the_edge(radius, out):
 @pytest.mark.parametrize("moved", [0.0, 0.03, 0.05, 0.1, 0.2])
 def test_an_edge_out_of_place_is_no_drop_at_its_foot(moved):
     assert not [g for seed in range(5) for g in _beside_a_step(moved=moved, seed=seed) if g.proud]
+
+
+def _top_of_a_drop(radius=0.25, out=0.02, moved=0.0, patch=None, step=1.5, top=0.8, round_=0.0, seed=3):
+    """Like `_beside_a_step`, seen as an arm pass sees it: profiles 0.05 mm apart, a point every 0.0225 mm, and of a
+    drop only what is nearly level comes back. `patch`: the edge is `moved` only over this length of it, mm.
+    `round_`: the upper edge is rounded off this far down."""
+    from dataclasses import replace
+
+    from defectgen.detect import Capture, load_detect_params, residuals
+
+    gold, grid = _surface(lambda x: x * 0.0, rows=150, cols=150)
+    pts = gold.points.copy()
+    x, y = (pts[:, 0] - 7.5) * 0.5, (pts[:, 1] - pts[:, 1].mean()) * 0.225
+
+    def face(edge):
+        fall = np.clip((x - edge + round_) / max(round_, 1e-9), 0, 1) if round_ else 0.0
+        return np.where(x <= edge, step - round_ * (1 - np.sqrt(1 - fall ** 2)) if round_ else step, 0.0)
+    gold = replace(gold, points=np.column_stack([x, y, face(0.0)]), footprint=gold.footprint * 0.5 * 0.225,
+                   spacing=0.05)
+    z = face(np.where(np.abs(y) < patch / 2, moved, 0.0) if patch else moved)
+    ball = np.sqrt(np.maximum(radius ** 2 - (x - out) ** 2 - y ** 2, 0.0)) if radius else np.zeros(len(x))
+    back = ~((ball > z) & (ball < top * radius))
+    scan = np.column_stack([x, y, np.maximum(z, ball) + np.random.default_rng(seed).normal(0.0, 0.0011, len(x))])
+    cap = Capture("toy", scan[back], gold.index[back], grid, np.eye(4)[None], {})
+    return [g for g in residuals(cap, gold, load_detect_params(), misreg=0.05)[0] if g.kind == "raised"]
+
+
+@pytest.mark.parametrize("radius, out", [(0.3, 0.0), (0.25, 0.02), (0.25, 0.1), (0.2, 0.05), (0.2, 0.1)])
+def test_the_top_of_a_drop_beside_a_wall_is_enough(radius, out):
+    """Two drops no scan saw before had 22 and 13 points in the passes that look from the other side: 0.05 x 0.25
+    and 0.05 x 0.14 mm, 0.2 mm up, and both were refused as too thin or too small (fixlist F32)."""
+    found = _top_of_a_drop(radius, out)
+    assert len(found) == 1 and found[0].proud and found[0].peak == pytest.approx(radius, abs=0.03)
+
+
+def test_one_profile_is_not_enough_for_the_top_of_a_drop():
+    """All that is clear of the wall is one profile, and that is what a grazed edge looks like too."""
+    assert not _top_of_a_drop(0.25, -0.1)
+
+
+@pytest.mark.parametrize("step", [0.15, 0.3, 1.0, 1.5])
+@pytest.mark.parametrize("round_", [0.0, 0.1])
+@pytest.mark.parametrize("patch", [None, 0.3, 0.6])
+@pytest.mark.parametrize("moved", [0.0, 0.05, 0.1, 0.2])
+def test_an_edge_out_of_place_is_never_the_top_of_a_drop(moved, patch, round_, step):
+    """Whole, or only over a length as short as a drop."""
+    found = [g for seed in range(3) for g in _top_of_a_drop(0.0, moved=moved, patch=patch, round_=round_, step=step, seed=seed)]
+    assert not [g for g in found if g.proud], [(g.n, g.peak) for g in found]

@@ -15,6 +15,7 @@ import argparse
 import base64
 import gzip
 import json
+import math
 import os
 import subprocess
 import sys
@@ -22,7 +23,9 @@ from pathlib import Path
 
 MACHINES = 16                                               # as max-parallel in the workflows
 SECONDS = {"fixed": 33, "fixed+arm": 280, "arm": 280}       # mean per case; fixed+arm after welding takes 570 (F32)
-TESTS = 540                                                 # seconds to allow for defectgen's tests, on machine 0
+LONGEST = 9000                                              # seconds of work in one job at most: some take 1.3 x as long
+                                                            # as these means say, and GitHub stops a job after 5 h
+TESTS = 840                                                 # seconds to allow for defectgen's tests, on machine 0
 KNOWN = {"fixed": 2, "fixed+arm": 4, "arm": 10}              # shares of the known cases, as in a smoke run (plan.py)
 SENT = ["defectgen", "cloud/github/checks.py",      # and the arm plans, without their coverage maps (1 MB each):
         ":(glob)cloud/github/plans/**/*.plan.json"]     # those only sort missed defects into seen and not seen
@@ -76,13 +79,15 @@ def start(label: str, cases: list[tuple], dry: bool, known: bool = False) -> Non
     if new:
         sys.exit(f"git does not know these files, so they would not be sent (git add -N them first):\n{new}")
     patch = sh("git", "diff", "--binary", "origin/main", "--", *SENT)
-    n = min(MACHINES, len(cases))
+    rounds = math.ceil((sum(map(cost, cases)) + TESTS) / MACHINES / LONGEST)
+    n = min(MACHINES * rounds, len(cases))                   # a long list is cut into more jobs than machines
     longest = max(sum(cost(c) for c in s) + TESTS * (i == 0) for i, s in enumerate(shares(cases, n)))
     inputs = {"label": label, "patch": pack(patch) if patch else "", "jobs": json.dumps(list(range(n))),
               "cases": pack("\n".join(f"{c[0]} {'/'.join(c[1:])}" for c in cases))}
     size = len(json.dumps(inputs))
     print(sh("git", "diff", "--stat", "origin/main", "--", *SENT) or "no change against main")
-    print(f"{len(cases)} cases on {n} machines, about {longest / 60 + 4:.0f} min; {size} of 65535 characters")
+    print(f"{len(cases)} cases in {n} jobs, {MACHINES} at a time, about {rounds * (longest / 60 + 4):.0f} min; "
+          f"{size} of 65535 characters")
     if size > 65000:
         sys.exit("too large for one run: commit and push part of it first")
     if dry:

@@ -50,6 +50,13 @@ residual:                    # per-ray residual against the golden capture (§4B
                              #    this far (and k_sigma) above BOTH faces within edge_band: a shifted or
                              #    grazed edge never does (fixlist F21)
   edge_max_size: 2.0         # A  mm: ... and is no larger than this across the view
+  drop_min_points: 8         # A  a drop seen only by its top (fixlist F32): at least this many rays,
+  drop_min_area: 0.01        # A  mm^2: ... this large,
+  drop_min_rise: 0.10        # A  mm: ... this high,
+  drop_sigma: 10.0           # A  ... and this many sigma,
+  drop_max_size: 0.8         # A  mm: ... no longer than the largest drop,
+  drop_aspect: 5.0           # A  ... nor than this x its width (grazed edges: 40 and up; drops: 1-3),
+  drop_off_face: 0.06        # A  mm: ... and at least this far from the height of every design face near it
   blob_max_area: 4.0         # A  mm^2; a raised region larger than this is not a drop or a particle
   dent_max_area: 400.0       # A  mm^2; a sunk region larger than this is a missing part, not a dent
 

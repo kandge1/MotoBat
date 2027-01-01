@@ -1242,8 +1242,32 @@ now keeps its aligned copy there too: 7.0 GB at the peak, the same readings. Git
 **Time.** A post-weld module takes 2.5 times as long to scan and judge in the simulation: 567 s against 223 s on GitHub.
 The known cases are split over the machines anew for that.
 
-**Still open: drops that are seen and refused.** A rule for them has been tried in a copy of the detector, not in this one: a small patch
-counts as a drop if it is about as long as it is wide, level, and at a height no face near it has. It finds both drops missed
-above (143 of 146 on those 163 modules, before 141), with no false alarm on 121 good modules and no known case worse. On the module with 90
-hidden drops it finds 36 of the 40 in clear view. A real sensor can read heights in between at a step, which the simulated one never does, so this
-rule needs a check on real scans.
+**Drops that are seen and refused (`small_drop`).** Beside a wall only a drop's top comes back: its flanks are steep and shiny.
+That patch, 0.05 x 0.15 mm in one case, was too small or too thin for the rules that keep grazed edges out. It now counts as a drop if
+it is at most five times as long as it is wide (grazed edges: 40 and up), level, at least 0.10 mm and ten sigma up, and at a height that no design face near it has. That last point is what
+tells it from an edge: a ray that crossed an edge reads the face on the other side, all along the edge.
+
+It was tried first in a copy of the detector, on 163 post-weld modules and the 289 known cases. It finds both drops missed above (143 of 146
+on those modules, before 141), with no false alarm on 121 good modules and no known case worse. On the module with 90 hidden drops it
+finds 36 of the 40 in clear view. In 96 tests an edge moved, rounded or cut short gives none.
+
+**All 775 modules again (1 Jan 2027, GitHub run 53169882173).** The seven passes and the small-drop rule together, against V7G:
+
+| | V7G | Now |
+|---|---|---|
+| Bad modules rejected, fixed + arm | 485 of 485 | 485 of 485 |
+| Good modules rejected, fixed + arm | 0 of 245 | 0 of 245 |
+| False alarms, fixed + arm | 0 | 0 |
+| Drops found, fixed + arm | 72 of 75 | 73 of 75 |
+| Bad modules rejected, fixed scanner alone | 476 of 485 | 476 of 485 |
+
+The five `carrier_seating` modules at 0.16 mm are rejected as in V7G, rightly: their busbars sit too high. The only new finding is the drop
+in `spatter/L5_0.3_s4`. Of 73,356 weld readings 13 moved by more than 1 % of their limit, the most by 6.5 % (0.016 mm of offset). The six that
+moved by more than 2 % are all on `weld_path_drift/L2_0.11_s1`, which reads one of two ways depending on the machine: a run from before V7G gave
+exactly these values.
+
+**Still open:** a real sensor can read heights in between at a step, which the simulated one never does, so this rule needs a check on
+real scans. One of the 75 drops is hidden from all 19 passes.
+
+**Long checks (check script).** GitHub stops a job after 5 hours, and 1,550 cases on 16 machines now come close. A long list is cut into more jobs
+than there are machines: 32 of about 2 hours each, 16 at a time.

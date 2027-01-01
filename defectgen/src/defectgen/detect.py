@@ -1722,6 +1722,52 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
                       (tuple(map(float, there.min(axis=0))), tuple(map(float, there.max(axis=0)))),
                       scan_at[cells], golden, float(band[cells].mean()), proud=True), cells
 
+    def small_drop(group):
+        """A drop of which only the top came back, or None.
+
+        Its flanks are steep and shiny and return nothing, so where a wall hides half of it,
+        0.05 x 0.15 mm can be all there is: too small or too thin for the rules that keep grazed
+        edges out. But its height gives it away. A ray that crossed an edge reads the face on the
+        other side, to a few microns, all along the edge; a drop is as long as it is wide, and
+        reads a height that no face near it has (fixlist F32)."""
+        group = group[gold_at[group] >= 0]
+        if len(group) < q["drop_min_points"]:
+            return None
+        rise = r_at[group]
+        if np.median(rise) < q["drop_min_rise"] or np.median(rise) < q["drop_sigma"] * np.median(sd_at[group]):
+            return None
+        rr, cc = group // cols, group % cols
+        if min(len(np.unique(rr)), len(np.unique(cc))) < 2:
+            return None
+        axis = gold.axis[gold_at[group]].astype(float).mean(axis=0)
+        axis /= np.linalg.norm(axis)
+        golden, there = gold.points[gold_at[group]], cap.points[scan_at[group]]
+        side = np.linalg.svd(axis[None])[2][1:]                            # two directions across the view
+        flat = golden @ side.T
+        flat = (flat - flat.mean(axis=0)) @ np.linalg.eigh(np.cov(flat.T))[1]
+        size = np.ptp(flat, axis=0) + gold.spacing
+        area = float(gold.footprint[gold_at[group]].sum())
+        if size.max() > q["drop_max_size"] or size.max() > q["drop_aspect"] * size.min() or area < q["drop_min_area"]:
+            return None
+        height = -(there @ axis)
+        if np.percentile(height, 90) - np.percentile(height, 10) > 0.5 * np.median(rise):
+            return None                                                    # a slope or a wall, not a top
+        # No design face within reach is as high as it reads.
+        k = int(np.ceil((q["edge_band"] + misreg) / max(gold.spacing, 1e-3))) + 1
+        fine = int(np.ceil((q["edge_band"] + misreg) / max(float(np.median(gold.footprint[gold_at[group]])) / gold.spacing, 1e-3))) + 1
+        k = max(k, fine)
+        box = (np.arange(max(rr.min() - k, 0), min(rr.max() + k + 1, rows))[:, None] * cols +
+               np.arange(max(cc.min() - k, 0), min(cc.max() + k + 1, cols))).ravel()
+        pts = gold.points[gold_at[box[gold_at[box] >= 0]]]
+        near = np.linalg.norm((pts - there.mean(axis=0)) @ side.T, axis=1) < q["edge_band"] + misreg + size.max() / 2
+        if (np.abs(-(pts[near] @ axis) - np.median(height)) < q["drop_off_face"]).any():
+            return None
+        return Region("raised", len(group), area, float(rise.max()),
+                      gold.material_names[int(np.bincount(gold.material[gold_at[group]]).argmax())], 0.0,
+                      tuple(map(float, there.mean(axis=0))),
+                      (tuple(map(float, there.min(axis=0))), tuple(map(float, there.max(axis=0)))),
+                      scan_at[group], golden, float(band[group].mean()), proud=True), group
+
     def region(kind, group):
         """The region these grid cells make, or None if it fails a filter."""
         g = gold_at[group]
@@ -1785,13 +1831,15 @@ def residuals(cap: Capture, gold: Golden, p: dict, regions: bool = True,
             for group in groups:
                 if taken[group].any() or not (band[group].mean() > 0.5 or beside_edge(group)):
                     continue
-                if (found := proud_region(group) or foot_region(group)) is not None:
+                if (found := proud_region(group) or foot_region(group) or small_drop(group)) is not None:
                     regions.append(found[0])
                     taken[found[1]] = taken[group] = True
         for group in groups:
             if taken[group].any():
                 continue
             reg = region(kind, group)
+            if reg is None and kind == "raised" and band is not None and (small := small_drop(group)) is not None:
+                reg = small[0]
             if reg is not None:
                 regions.append(reg)
                 taken[group] = True
