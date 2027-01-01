@@ -1,6 +1,6 @@
 """Put the jobs' results together (.github/workflows/dataset.yml).
 
-    python cloud/github/merge.py PARTS OUT --mode smoke|full [--gate]
+    python cloud/github/merge.py PARTS OUT --mode smoke|full|exam [--gate]
 
 PARTS holds one folder per job, each with s1/ or s0/ in the dataset layout. OUT gets one s1/ and one
 s0/ with every case and a joined <tier>/index.jsonl. Exits 1 if a planned case has no result.
@@ -13,9 +13,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from plan import CLEAN, REST, SMOKE
+from plan import CLEAN, EXAM, REST, SMOKE
 
-from defectgen.dataset import clean_cases, grr_cases, load_dataset_params, pod_cases, read_index
+from defectgen.dataset import clean_cases, exam_cases, grr_cases, load_dataset_params, pod_cases, read_index
 from defectgen.detect import load_detect_params
 
 
@@ -32,7 +32,8 @@ def planned(steps) -> set:
                 cases = [max((c for c in cases if c.family == f), key=lambda c: (c.magnitude, -len(c.name)))
                          for f in fams]
         else:
-            cases = clean_cases(q) if tier == "clean" else grr_cases(q, dp)
+            cases = {"clean": lambda: clean_cases(q), "grr": lambda: grr_cases(q, dp),
+                     "exam": lambda: exam_cases(q, dp)}[tier]()
         out |= {(plan, setup, tier, c.family, c.name) for c in cases}
     return out
 
@@ -41,7 +42,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("parts", type=Path)
     ap.add_argument("out", type=Path)
-    ap.add_argument("--mode", choices=["smoke", "full"], required=True)
+    ap.add_argument("--mode", choices=["smoke", "full", "exam"], required=True)
     ap.add_argument("--gate", action="store_true")
     a = ap.parse_args()
     for part in sorted(p for p in a.parts.iterdir() if p.is_dir()):
@@ -56,7 +57,7 @@ def main() -> int:
                         fh.write(f.read_text())
                 else:
                     shutil.copy2(f, to)
-    steps = SMOKE if a.mode == "smoke" else CLEAN if a.gate else CLEAN + REST
+    steps = {"smoke": SMOKE, "full": CLEAN if a.gate else CLEAN + REST, "exam": EXAM}[a.mode]
     got = {}
     for f in sorted(a.out.glob("s?/*/index.jsonl")):
         plan, tier = f.parts[-3], f.parts[-2]

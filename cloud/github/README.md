@@ -10,7 +10,7 @@ repository.
 | Minutes per month | none for a public repository |
 | Jobs at once | 20, each 4 vCPU and 16 GB (GitHub Pro: 40). The workflows cap themselves at 16 (`max-parallel`) and never run at the same time |
 | Longest job | 6 h |
-| Jobs in one matrix | 256 (the largest here is 79) |
+| Jobs in one matrix | 256 (the largest here is the exam's 112) |
 
 GitHub's terms allow testing the software in the repository, and say excessive use can get access to
 the runners restricted. Run what is needed, not sweeps for their own sake.
@@ -29,6 +29,19 @@ the runners restricted. Run what is needed, not sweeps for their own sake.
 5. `bash cloud/github/get.sh`: downloads the merged results into `data/dataset_v7g_<run id>/`.
 6. `python3 cloud/github/compare.py data/dataset_v6g_52917017173/s1 data/dataset_v7g_<run id>/s1`:
    what the fixes changed, case by case.
+
+## The exam (V7GEXAM)
+
+4,000 modules the detector was never built or tuned on: 3,000 bad, 1,000 good, random sizes and places, `fixed+arm`
+only. It is run once, after the detector is frozen, on code that passed the smoke run.
+
+**Pass mark, set before the run:** no bad module let through, at most 5 good ones rejected. A bad module that gets
+through counts whatever the reason, a weld drop in a place no scan can see included. The result says apart from that
+which misses the detector had in view and which it did not.
+
+1. `bash cloud/github/start.sh exam`: 112 jobs of about 3 h, 16 at a time, about 21 h. It refuses a second time.
+2. If a job breaks, "Re-run failed jobs" on the run's page: the same code and the same modules.
+3. `bash cloud/github/get.sh`: the result is `exam.md`. `python cloud/github/exam.py data/dataset_v7g_<run id>/s1` makes it again.
 
 ## Checking a change before it is committed
 
