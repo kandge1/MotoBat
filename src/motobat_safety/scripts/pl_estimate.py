@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""ISO 13849-1 performance level of the line's two safety functions, estimated. (refine pass, 29 Nov)
+"""ISO 13849-1 performance level of the line's safety functions, estimated. (refine pass, 29 Nov; S1b 1 Jan 2027)
 
     pl_estimate.py [--out data/safety/pl.json]           (pure Python)
 
@@ -23,6 +23,10 @@ Components (manufacturers' data sheets, read 29 Nov):
   Yaskawa HC10DT: the robot controller's safety functions Cat. 3, PL d (TUV-certified) (Yaskawa
       HC10DT brochure); no PFHd published. The GP25's YRC1000 is taken to have the same functional
       safety unit and rating (A).
+  (read 1 Jan 2027, for S1b)
+  SICK TR110-SRUCAB1 guard locking, power to release: Cat. 4, PL e, PFHd 5.38e-9 (door position and locking), T_M 20 y
+  SICK STR1-SASF03P8 transponder switch: Cat. 4, PL e, PFHd 5.1e-9, T_M 20 y; switched on up to 10 mm, off for
+      sure only from 25 mm. So it suits a shutter or a side-plate head (80 mm stroke), not the press (opens 5 mm)
 Where only a PL is known, the detailed method uses the top of that PL's PFHd band (conservative).
 This is an estimate for the design, not a verification: a real one needs the certificates (the
 robot's PFHd), the wiring, CCF scoring and ISO 13849-2 validation.
@@ -70,7 +74,7 @@ def ge(a, b):
     return PL_ORDER.index(a) >= PL_ORDER.index(b)
 
 
-# -- the two safety functions -------------------------------------------------------------------------
+# -- the safety functions -----------------------------------------------------------------------------
 CYCLE_S = 55.8                                    # line cycle (3.7): the laser enable switches once a module
 D_OP, H_OP = 365, 24                              # A: a line running round the clock (the guide's example: 220, 16)
 CONTACTOR_B10D = 2.6e6                            # the guide's example contactor (manufacturer's figure there)
@@ -92,6 +96,10 @@ def functions():
                 src='requirement (A): a Cat. 4 / PL e guard-locking device; no product chosen')
     shutters = dict(name='laser-rated pallet shutters, closed positions (2 x dual channel)', pl='e', pfhd=None,
                     src='requirement (A): Cat. 4 position monitoring, like the door; no product chosen')
+    lock = dict(name='SICK TR110 Lock, maintenance door', pl='e', pfhd=5.38e-9, src='data sheet TR110-SRUCAB1')
+    str1 = lambda what: dict(name=f'SICK STR1, {what}', pl='e', pfhd=5.1e-9, src='data sheet STR1-SASF03P8')  # noqa: E731
+    press = dict(name='press closed on the stack (two switches)', pl='e', pfhd=None,
+                 src='requirement (A): must notice an opening of less than 5 mm; no product chosen')
     return [
         dict(name='SF1: S3 protective stop on a person in the guarded opening (SSM, 3.5)',
              risk=[('S2', 'F1', 'P2', 'operators enter now and then (inspection, clearing a jam)'),
@@ -108,6 +116,13 @@ def functions():
              risk=[('S2', 'F1', 'P2', 'as SF2')],
              chain=[door, shutters, flexi, contactors],
              note='the guard must then be rated to contain the beam on its own (IEC 60825-4); not sized here'),
+        dict(name='SF3: S1b laser emission only with the cell closed and the work in the press (1 Jan 2027)',
+             risk=[('S2', 'F1', 'P2', 'the doors are opened for maintenance only: the side plates are loaded from outside, '
+                                     'through channels that are light-tight by their shape'),
+                   ('S2', 'F2', 'P2', 'if a door were opened to refill them, as first drawn (16 a side: every 15 min)')],
+             chain=[lock, lock, str1('pallet shutter closed'), str1('pallet shutter closed'), str1('side-plate head forward'),
+                    str1('side-plate head forward'), press, flexi, contactors],
+             note='the same logic in a Flexi Soft; no robot, so nothing in the chain is limited to PL d'),
     ]
 
 

@@ -23,6 +23,7 @@ openings; for collision it is its top layer only (101.5 - 102 mm, above the term
 collision. Cycle times use the assumed accelerations (joint_limits, A) and leave out vacuum time.
 """
 import argparse
+import math
 import subprocess
 import sys
 import tempfile
@@ -39,15 +40,17 @@ STATIONS = {
     's4a': dict(layout='gp4a', home=[1.7088, 0.2875, 0.3037, 0.0, -1.5869, -0.138]),
     's5': dict(layout='gp4b', home=[1.7088, 0.2873, 0.2999, 0.0, -1.5834, -0.138]),
 }
+PLACE_YAWS = (math.pi,)                 # the gripper's bushes are on one side: over the pallet pins only at 180 deg
 COLLISION_SIZE = {'carrier': (0.333, 0.146, 0.0015)}  # its top layer, 101.5 - 102 mm (0.5 mm over the terminals)
 
 
-def module_scene(x0, top, station):
-    """The module as it reaches the station, as world boxes (m)."""
+def module_scene(x0, top, station, pin_h=P.PIN_TIP):
+    """The module as it reaches the station, as world boxes (m). pin_h: the pallet pins' height."""
     b = P.box
     objs = [b('pallet', (0.405, 0.201, 0.020), (x0, 0.0, top - 0.010)),
             b('cooling_plate', (0.355, 0.151, 0.004), (x0, 0.0, top + 0.002)),
             b('cell_block', (0.3345, 0.148, 0.091), (x0, 0.0, top + 0.004 + 0.0455))]
+    objs += P.pallet_pins(x0, top, pin_h)
     for s in (-1, 1):
         objs.append(b(f'end_plate_{s:+d}', (0.01025, 0.148, 0.101), (x0 + s * 0.172375, 0.0, top + 0.004 + 0.0505)))
         objs.append(b(f'side_plate_{s:+d}', (0.355, 0.0015, 0.101), (x0, s * 0.07475, top + 0.004 + 0.0505)))
@@ -87,7 +90,7 @@ def main():
     ok = n.state_valid(home)
     print(f'{st.upper()}: GP4 base at x {x0:.3f}, {d:.3f} m off the line; home {"valid" if ok else "IN COLLISION"}; '
           f'module as it arrives: {len(scene)} boxes')
-    ok_parts, total, ompl, placed, _ = P.run_parts(n, cfg['layout'], x0, d, top, home, COLLISION_SIZE)
+    ok_parts, total, ompl, placed, _ = P.run_parts(n, cfg['layout'], x0, d, top, home, COLLISION_SIZE, place_yaws=PLACE_YAWS)
     ok &= ok_parts
     print(f'{st.upper()}: {total:.2f} s of motion for the station\'s parts (accelerations A, no vacuum time); '
           f'{ompl} move(s) planned round an obstacle')

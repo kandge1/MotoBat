@@ -1,4 +1,4 @@
-"""The two S1 scenes as boxes, in world millimetres with S1's pallet stop at the origin. (task 3.2)
+"""The two S1 scenes as boxes, in millimetres with S1's pallet stop at the origin. (task 3.2)
 
 Geometry from the CAD as exported (module_spec.md §7; part STL bounds, 26 Nov 2026):
     cell can 26.5 (x) x 148 (y) x 91, standing on the 4 mm cooling plate: top 95 mm above the
@@ -6,7 +6,8 @@ Geometry from the CAD as exported (module_spec.md §7; part STL bounds, 26 Nov 2
     355 x 151 x 4; cell centres at x = (k - 5.5) * 28.0 mm.
     + terminal 18.5 x 22 x 6 at y = +57.5, - terminal 18.5 x 38.5 x 6 at y = -49.2 (cell frame;
     3P4S flips every group of three, so the sign of y alternates with the group).
-Line (line_layout.xacro): pallet top 900 mm above the floor, S1 stop at x = 0, line along +x;
+Line (line_layout.xacro): pallet top 900 mm above the floor, line along +x, origin at S1's stop (which
+is at world x = -1420 since 1 Jan 2027; callers add it when they command the robot);
 the infeed pick point at (-450, -450) mm with the cell's top at the same 995 mm (A).
 Reflectances under the ring light (A, mono, 0..1): can lid 0.70, terminals 0.50, end plate 0.45,
 pads 0.12, cooling plate 0.30, infeed pad / pallet 0.25 (the floor), vertical sides 0.08.

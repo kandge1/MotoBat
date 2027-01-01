@@ -1,6 +1,6 @@
 """The whole line in one ROS graph: seven arms, one TF tree, mock hardware. (refine pass, 29 Nov)
 
-    ros2 launch motobat_bringup line.launch.py [stations:=s1,s3a,s3b,s3c,s4a,s4b,s5] [jobs:=false] [rviz:=false] [park:=s3a] [module:=data/stations/module_clean]
+    ros2 launch motobat_bringup line.launch.py [stations:=s1,s1b,s3a,s3b,s3c,s4a,s4b,s5] [jobs:=false] [rviz:=false] [park:=s3a] [module:=data/stations/module_clean]
 
 jobs:=true also starts each station's job server (motobat_coordination station_server.py:
 /<station>/station_job), which the line controller (line_cycle.py) drives.
@@ -17,6 +17,7 @@ size, so its repeated static transform is identical). One station alone: station
     s3a/b/c  HC10DT  motobat_hc10dt_moveit_config (inspector_config)  inspector_arm_controller
     s4a, s5  GP4     motobat_gp4_moveit_config (gp4_config)          s4a_ / s5_arm_controller
     s4b      GP25    motobat_gp25_moveit_config                      welder_arm_controller
+    s1b      (none)  the stack press and side-plate unit: only its job server (jobs:=true)
 
 Clients address a station by namespace: /s3b/move_action, /s3b/compute_ik, /s3b/joint_states,
 /s3b/inspector_arm_controller/follow_joint_trajectory (placer_check.Check(ns='s3b')).
@@ -37,7 +38,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from moveit_configs_utils import MoveItConfigsBuilder
 
-ALL = ('s1', 's3a', 's3b', 's3c', 's4a', 's4b', 's5')
+ALL = ('s1', 's1b', 's3a', 's3b', 's3c', 's4a', 's4b', 's5')
+NO_ARM = ('s1b',)
 
 
 def _share(pkg):
@@ -110,7 +112,7 @@ def rviz_config(stations):
     keep = []
     for d in cfg['Visualization Manager']['Displays']:
         if d.get('Class') == 'motobat/station':        # the template entry, one per station
-            for st in stations:
+            for st in (s for s in stations if s not in NO_ARM):
                 keep.append({'Class': 'rviz_default_plugins/RobotModel', 'Enabled': True, 'Name': NAMES[st],
                              'Alpha': 1, 'Collision Enabled': False, 'Visual Enabled': True,
                              'Description Source': 'Topic', 'Description File': '', 'TF Prefix': '',
@@ -143,9 +145,11 @@ def rviz_config(stations):
 
 def _launch(context):
     stations = [s.strip() for s in LaunchConfiguration('stations').perform(context).split(',') if s.strip()]
-    nodes = [n for st in stations for n in station_nodes(st)]
+    nodes = [n for st in stations if st not in NO_ARM for n in station_nodes(st)]
     if LaunchConfiguration('jobs').perform(context) == 'true':
-        nodes += [Node(package='motobat_coordination', executable='station_server.py', arguments=[st],
+        nodes += [Node(package='motobat_coordination', executable='station_server.py',
+                       # S4b aims its welds from S3b's report; started without S3b it uses the taught points
+                       arguments=[st] + (['--no-aim'] if st == 's4b' and 's3b' not in stations else []),
                        name=f'{st}_station_server', output='log') for st in stations]
     if LaunchConfiguration('rviz').perform(context) == 'true':
         # line.rviz: one robot model and one planning scene (the parts it places) per station, plus

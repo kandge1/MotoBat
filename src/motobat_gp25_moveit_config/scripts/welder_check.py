@@ -45,6 +45,7 @@ JOINTS = [f's4b_joint_{j}' for j in ('1_s', '2_l', '3_u', '4_r', '5_b', '6_t')]
 HOME = [0.0, -0.4932, -0.3548, 0.0, -1.7092, 0.0]
 YAW = math.pi / 2                    # the scanner yaw that has joint 6 at 0 at home
 DWELL_S, DWELL_SENS_S = 0.25, 0.5    # A, and the sensitivity
+PIN_H = 0.114                        # m: the pallet pins' tops are inside the press plate's bushes (plate underside 115)
 WELD_Z = 0.1027                      # weld surface above the pallet datum (CAD)
 
 MASS, COM = 18.3, 0.150              # kg (S), m from the flange along the tool axis (A)
@@ -116,7 +117,7 @@ def main():
     xyz, _ = mounts['s4b_']
     x0 = xyz[0]
     top = P.LC.PALLET_TOP
-    scene = G4.module_scene(x0, top, 's5')            # pre-weld: carrier and busbars, no CMC
+    scene = G4.module_scene(x0, top, 's5', pin_h=PIN_H)   # pre-weld: carrier and busbars, no CMC
     n.apply(world=scene)
     ok = n.state_valid(HOME)
     print(f'S4B: GP25 base at x {x0:.3f}, {-xyz[1]:.3f} m off the line, {xyz[2]:.3f} m up; home '

@@ -69,8 +69,6 @@ def main():
     rclpy.init()
     n = P.Check()
     x0, d = P.station()
-    if abs(x0) > 1e-9:
-        sys.exit('cellvision scenes assume the S1 stop at world x = 0')
     top = P.LC.PALLET_TOP
 
     cam_in, cam_st = SC.infeed_camera(), SC.stack_camera()
@@ -80,9 +78,9 @@ def main():
     print(f'calibrated: infeed {cal_in["check_rms_mm"] * 1e3:.1f} um, stack {cal_st["check_rms_mm"] * 1e3:.1f} um RMS')
 
     n.apply(world=[P.box('pallet', (0.405, 0.201, 0.020), (x0, 0.0, top - 0.010)),
-                   P.box('cooling_plate', (0.355, 0.151, 0.004), (x0, 0.0, top + 0.002))])
+                   P.box('cooling_plate', (0.355, 0.151, 0.004), (x0, 0.0, top + 0.002))] + P.pallet_pins(x0, top))
     up = P.LC.ASSUMED['approach']
-    stack_true = []                       # placed cells, world mm: (x, y, yaw, dz)
+    stack_true = []                       # placed cells, mm from S1's stop (cellvision's frame): (x, y, yaw, dz)
     log, total, ok = [], 0.0, True
     for name, (tx, ty, tz), _, part, _ in P.LC.tasks('gp7'):
         size = P.LC.PARTS[part]
@@ -101,7 +99,7 @@ def main():
             rec.update(infeed_true=true_in, infeed_located=located,
                        vision_err_um=[(located[0] - true_in[0]) * 1e3, (located[1] - true_in[1]) * 1e3],
                        vision_err_mdeg=math.degrees(located[2] - true_in[2]) * 1e3)
-            pick = (located[0] / 1e3, located[1] / 1e3, top + mz)
+            pick = (x0 + located[0] / 1e3, located[1] / 1e3, top + mz)
             pick_yaw = math.pi + located[2]
             # the cell on the infeed, for collision checking (1 mm short at the top)
             n.apply(world=[P.placed_box('infeed_cell', size, pick)])
@@ -152,7 +150,7 @@ def main():
             g_across = math.cos(true_in[2]) * (true_in[0] - located[0]) + math.sin(true_in[2]) * (true_in[1] - located[1])
             grasp = (g_across, rng.normal(0, JAW_SD), rng.normal(0, JAW_YAW_SD))   # cell frame: x across, y along
             # 5. where it lands: nominal place, TCP error, grasp offset, repeatability
-            nominal = (place[0] * 1e3, place[1] * 1e3, 0.0)
+            nominal = ((place[0] - x0) * 1e3, place[1] * 1e3, 0.0)
             landed = compose(compose((nominal[0] + TCP_ERROR[0], nominal[1] + TCP_ERROR[1], TCP_ERROR[2]), grasp),
                              (rng.normal(0, REPEAT_SD), rng.normal(0, REPEAT_SD), 0.0))
             dz = 0.0

@@ -9,10 +9,10 @@
 
   World: z = 0 is the shop floor, the line runs along +X with the conveyor centreline at
   y = line_y, the pallet top (the pallet datum every defectgen measurement is in) is
-  pallet_top_z above the floor. x = 0 is S1's pallet stop.
+  pallet_top_z above the floor. x = 0 is S1b's pallet stop (S1's until 1 Jan 2027).
 
   Process order (module_spec.md §8, §11; three inspection cells chosen 26 Nov 2026):
-    S1 GP7 cells -> S2 line-scan gate -> S3a HC10DT pre-carrier -> S4a GP4 carrier
+    S1 GP7 cells -> S1b stack press and side plates -> S2 line-scan gate -> S3a HC10DT pre-carrier -> S4a GP4 carrier
     -> S3b HC10DT pre-weld -> S4b GP25 weld (laser enclosure) -> S3c HC10DT post-weld
     -> S5 GP4 CMC + cover
 
@@ -38,6 +38,11 @@
   to S3b's band (4.208), and the S4b enclosure's downstream wall face (7.125) to S3c's band (7.494).
   Both 0.369 m slots leave ~0.15 m either side of a 0.06 m gate. Checked by executed_envelopes.py
   on joint states recorded from the line run.
+  1 Jan 2027 (docs/error_budget.md): the stop S1b, where the stack is squeezed and the side plates are
+  welded on while it is held. It took x = 0 and S1 moved 1.42 m upstream, so that nothing downstream moved
+  (the Gazebo world, the safety zones and the recorded plans hold those positions). 1.42 = the GP7's
+  recorded reach downstream of its stop (0.609) + 0.10 clear + S1b's enclosure (0.705), rounded up.
+  S1b has no queue place before it: a pallet waiting there would stand in the enclosure's doorway.
 -->
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
 
@@ -45,7 +50,8 @@
   <xacro:property name="pallet_top_z" value="0.9"/>
 
   <!-- Pallet stops along the line (module centre on the pallet top), m. -->
-  <xacro:property name="s1_datum_x"  value="0.000"/>   <!-- GP7 places cells -->
+  <xacro:property name="s1_datum_x"  value="-1.420"/>  <!-- GP7 places cells -->
+  <xacro:property name="s1b_datum_x" value="0.000"/>   <!-- stack press, side plates -->
   <xacro:property name="gate_x"      value="0.659"/>   <!-- S2: fixed line-scan gate, passed through -->
   <xacro:property name="s3a_datum_x" value="1.957"/>   <!-- HC10DT, pre-carrier -->
   <xacro:property name="s4a_datum_x" value="3.672"/>   <!-- GP4 places the busbar carrier -->
@@ -64,6 +70,20 @@
   <xacro:property name="s4b_wall_y_hi"   value="0.31"/>
   <xacro:property name="s4b_roof_z"      value="1.90"/>
 
+  <!-- S1b laser enclosure: wall centre planes, symmetric across the line. The side plates come in
+       upstream of the stop, so the upstream wall is further out. Each side wall has a plate channel through it,
+       x from the stop (tools/line_cad.py CH_X, CH_HALF, CH_T), with a shelf outside that a person loads
+       (1 Jan 2027). The GP7 next door can reach that place, so a fence panel carries on the upstream wall's
+       plane out to s1b_fence_y on both sides, 2 m high (A). -->
+  <xacro:property name="s1b_wall_up_x"   value="-0.680"/>
+  <xacro:property name="s1b_wall_down_x" value="0.420"/>
+  <xacro:property name="s1b_wall_y"      value="0.640"/>
+  <xacro:property name="s1b_roof_z"      value="1.400"/>
+  <xacro:property name="s1b_channel_x0"  value="-0.647"/>
+  <xacro:property name="s1b_channel_x1"  value="-0.273"/>
+  <xacro:property name="s1b_shelf_y"     value="0.865"/>
+  <xacro:property name="s1b_fence_y"     value="1.600"/>
+
   <!-- Floor robots: base_link on a pedestal on the -y side, facing the conveyor (yaw +90 deg).
        d = base distance from the centreline, h = base_link above the floor. -->
   <xacro:property name="s1_base_d"  value="0.300"/>  <xacro:property name="s1_base_h"  value="0.450"/>
@@ -71,9 +91,16 @@
   <xacro:property name="s4b_base_d" value="0.550"/>  <xacro:property name="s4b_base_h" value="0.200"/>
   <xacro:property name="s5_base_d"  value="0.300"/>  <xacro:property name="s5_base_h"  value="0.675"/>
 
+  <!-- Locating pins on every pallet, pallet-top datum (tools/line_cad.py PINS; docs/error_budget.md):
+       the GP4 grippers and the S4b press plate centre on them. 12 mm, tip 135 mm up. -->
+  <xacro:property name="pin_x" value="0.195"/>
+  <xacro:property name="pin_y" value="-0.088"/>
+
   <!-- Magazine pick points, base-relative (A, layout_check.py ASSUMED['magazine']):
        (along the line, outward, part top above the pallet top). -->
   <xacro:property name="mag_cell"      value="${[-0.45, -0.15, 0.095]}"/>
+  <!-- S1's cell buffer (tools/line_cad.py cell_ring): its axis is ring_r beyond the pick point, outward. -->
+  <xacro:property name="ring_r" value="0.174"/>
   <xacro:property name="mag_end_plate" value="${[ 0.45, -0.15, 0.105]}"/>
   <xacro:property name="mag_carrier"   value="${[-0.36, -0.05, 0.102]}"/>
   <xacro:property name="mag_cmc"       value="${[-0.36, -0.05, 0.101]}"/>

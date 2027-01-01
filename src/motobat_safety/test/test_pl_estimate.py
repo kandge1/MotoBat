@@ -20,6 +20,16 @@ def test_simplified_method_matches_the_guide_examples():
     assert P.simplified(['d', 'c', 'c']) == 'c'
 
 
+def test_s1b_has_no_part_below_pl_e_but_too_many_for_the_simplified_method():
+    r = next(P.assess(f) for f in P.functions() if f['name'].startswith('SF3'))
+    assert all(s['pl'] == 'e' for s in r['chain'])
+    loaded_outside, through_the_door = r['risk']
+    assert r['simplified'] == 'd' and loaded_outside['PLr'] == 'd' and loaded_outside['meets_simplified'] and loaded_outside['meets_detailed']
+    assert through_the_door['PLr'] == 'e' and not through_the_door['meets_simplified']
+    # with the guide's contactor pair (2.47e-8) the press switches may take the rest of PL e
+    assert 4e-8 < r['budget_for_unknown']['e'] - 2.47e-8 < 5e-8
+
+
 def test_pfhd_bands_and_risk_graph():
     assert P.pl_of_pfhd(2.47e-8) == 'e'          # the guide's Cat. 4 contactor subsystem, PL e
     assert P.pl_of_pfhd(8.0e-8 + 1.07e-9) == 'e'

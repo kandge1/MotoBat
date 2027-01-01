@@ -4,6 +4,7 @@
 
   Station  Robot             Prefix  Job
   S1       GP7               s1_     end plates and 12 cells into the pallet nest
+  S1b      (fixed unit)      -       stack press, side plates welded on while it holds (no arm)
   S2       (fixed gate)      -       Ranger3 line-scan as the pallet passes under
   S3a      HC10DT (hung)     s3a_    inspection before the busbar carrier
   S4a      GP4               s4a_    busbar carrier

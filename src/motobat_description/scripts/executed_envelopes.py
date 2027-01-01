@@ -16,7 +16,7 @@ states instead:
              the URDF's stops (need >= 0.10 m, layout_check ASSUMED['clearance']), gates included;
              and the nearest approach of each arm to every fixture box of the line that is not its own
              (another station's frame, a gate, the enclosure), which no station's MoveIt scene contains
-             (OWN_SCENE: S1's scene carries the S2 gate, so that pair is the planner's job, not this).
+             (OWN_SCENE: S1's scene carries S1b's enclosure, so that pair is the planner's job, not this).
 """
 import argparse
 import subprocess
@@ -34,13 +34,13 @@ import derive_opw as D  # noqa: E402
 import layout_check as LC  # noqa: E402
 import line_envelope as L  # noqa: E402
 
-ORDER = ['s1', 'gate_s2', 's3a', 's4a', 'gate_s3b', 's3b', 's4b', 'gate_s3c', 's3c', 's5']
+ORDER = ['s1', 's1b', 'gate_s2', 's3a', 's4a', 'gate_s3b', 's3b', 's4b', 'gate_s3c', 's3c', 's5']
 CARRIED = {'s1': ('s1_tcp', (0.0265, 0.148, 0.101)), 's4a': ('s4a_tcp', (0.333, 0.146, 0.003)),
            's5': ('s5_tcp', (0.355, 0.151, 0.002))}
 J6 = ('1_s', '2_l', '3_u', '4_r', '5_b', '6_t')
 # fixtures a station's own MoveIt scene carries beyond its prefixed ones: its planner checks them, with
-# the part it really holds (placer_station.urdf.xacro includes the S2 gate)
-OWN_SCENE = {'s1': ('gate_',)}
+# the part it really holds (placer_station.urdf.xacro includes S1b's enclosure)
+OWN_SCENE = {'s1': ('s1b_',)}
 
 
 def T_of(o):

@@ -32,7 +32,6 @@
   <disable_collisions link1="s4a_base_link" link2="s4a_link_2_l" reason="Never"/>
   <disable_collisions link1="s4a_base_link" link2="s4a_mag_carrier" reason="Adjacent"/>
   <disable_collisions link1="s4a_base_link" link2="s4a_pedestal" reason="Adjacent"/>
-  <disable_collisions link1="s4a_gripper" link2="s4a_link_3_u" reason="Never"/>
   <disable_collisions link1="s4a_gripper" link2="s4a_link_5_b" reason="Never"/>
   <disable_collisions link1="s4a_gripper" link2="s4a_link_6_t" reason="Adjacent"/>
   <disable_collisions link1="s4a_link_1_s" link2="s4a_link_2_l" reason="Adjacent"/>

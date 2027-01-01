@@ -34,7 +34,6 @@
   <disable_collisions link1="s5_base_link" link2="s5_mag_cmc" reason="Adjacent"/>
   <disable_collisions link1="s5_base_link" link2="s5_mag_cover" reason="Adjacent"/>
   <disable_collisions link1="s5_base_link" link2="s5_pedestal" reason="Adjacent"/>
-  <disable_collisions link1="s5_gripper" link2="s5_link_3_u" reason="Never"/>
   <disable_collisions link1="s5_gripper" link2="s5_link_5_b" reason="Never"/>
   <disable_collisions link1="s5_gripper" link2="s5_link_6_t" reason="Adjacent"/>
   <disable_collisions link1="s5_link_1_s" link2="s5_link_2_l" reason="Adjacent"/>

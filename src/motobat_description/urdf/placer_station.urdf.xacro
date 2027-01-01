@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <!--
   Station 1, cell placing, on its own: the GP7 with its cell gripper at its line pose in
-  `world`, plus the equipment it can reach (conveyor, line-scan gate, its pedestal and
-  magazines). This is the robot motobat_gp7_moveit_config plans for; link names and poses
+  `world`, plus the equipment it can reach (conveyor, its pedestal, cell buffer and magazine, and
+  the enclosure of S1b next door; the line-scan gate until S1 moved away from it on 1 Jan 2027). This is the robot motobat_gp7_moveit_config plans for; link names and poses
   match motobat_line.urdf.xacro exactly, so a plan made here is valid in the full line.
 
       xacro placer_station.urdf.xacro > /tmp/placer.urdf
@@ -21,7 +21,7 @@
   <xacro:gp7_cell_gripper prefix="s1_"/>
 
   <xacro:conveyor_fixture/>
-  <xacro:gate_fixture/>
+  <xacro:s1b_enclosure/>
   <xacro:s1_fixtures/>
 
 </robot>

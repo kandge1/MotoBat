@@ -7,7 +7,7 @@ A. Every task pose, in build order. The module is built up as the GP7 builds it:
    part, its four poses (above the magazine pick, pick, above the place, place) must have a
    collision-free IK solution from /compute_ik (the OPW plugin, seeded at home) with the
    part attached to the TCP, against the robot itself, the station's fixtures (conveyor,
-   gate, pedestal, magazines), the pallet, the cooling plate and every part already placed.
+   pedestal, cell buffer, magazine, S1b's enclosure), the pallet, the cooling plate and every part already placed.
    Gripper yaw 0 or 180 deg. This is where the 24 mm gripper has to fit between neighbours.
 
 B. One full cycle, executed: home (100 mm above the cell magazine's pick) -> LIN down -> attach
@@ -74,6 +74,14 @@ def box(name, size, xyz, frame='world', q=(0.0, 0.0, 0.0, 1.0)):
     p.orientation.x, p.orientation.y, p.orientation.z, p.orientation.w = (float(v) for v in q)
     o.primitive_poses = [p]
     return o
+
+
+PIN_X, PIN_Y, PIN_D, PIN_TIP = 0.195, -0.088, 0.012, 0.135    # m, pallet locating pins (tools/line_cad.py PINS)
+
+
+def pallet_pins(x0, top, h=PIN_TIP):
+    """The pallet's two locating pins as world boxes (1 Jan 2027, docs/error_budget.md)."""
+    return [box(f'pin_{n}', (PIN_D, PIN_D, h), (x0 + s * PIN_X, PIN_Y, top + h / 2)) for n, s in (('a', -1), ('b', 1))]
 
 
 def placed_box(name, size, place):
@@ -244,7 +252,8 @@ class Check(Node):
         return res.error_code.val == 1 and jerr < math.radians(0.1), dur, jerr
 
 
-def run_parts(n, layout, x0, d, top, home, sizes=None, log=print, home_each=True):
+def run_parts(n, layout, x0, d, top, home, sizes=None, log=print, home_each=True, place_yaws=(math.pi, 0.0),
+              on_step=None):
     """Execute every part of a station's layout_check task list (layout: 'gp7', 'gp4a', 'gp4b'), in
     order, from home and back: PTP above the magazine pick -> LIN pick -> attach -> LIN up -> PTP above
     its place -> LIN place -> detach -> LIN up, then PTP home. Each part on the gripper yaw (pi or 0)
@@ -253,6 +262,8 @@ def run_parts(n, layout, x0, d, top, home, sizes=None, log=print, home_each=True
     the centreline; top: pallet top. sizes: collision boxes that differ from LC.PARTS.
     home_each=False goes from each place straight to the next pick and home only after the last part
     (S1 on the line, as s1_vision_cycle.py measured in 3.2; the GP4 checks go home after every part).
+    place_yaws: the gripper yaws allowed at the place pose (the GP4s': one, their bushes fit the pins one way).
+    on_step(part, label, seconds) is called after each move (S1's station server turns its cell buffer with it).
     Returns (ok, motion seconds, OMPL fallbacks, placed part names, moves).
     (Moved here from gp4_check.py, 29 Nov, so the line's station servers run the same code.)"""
     sizes = sizes or {}
@@ -265,13 +276,13 @@ def run_parts(n, layout, x0, d, top, home, sizes=None, log=print, home_each=True
         pick = (x0 + mx, -d + my, top + mz)
         place = (x0 + tx, ty, top + tz)
 
-        def yaw_for(p, preferred=math.pi):
+        def yaw_for(p, yaws=(math.pi, 0.0)):
             seed = n.joints()
-            for yaw in (preferred, preferred - math.pi):
+            for yaw in yaws:
                 if n.solve(above(p), [yaw], seed)[0] is not None and n.solve(p, [yaw], seed)[0] is not None:
                     return yaw
             return None
-        pick_yaw, place_yaw = yaw_for(pick), yaw_for(place)
+        pick_yaw, place_yaw = yaw_for(pick), yaw_for(place, place_yaws)
         if pick_yaw is None or place_yaw is None:
             log(f'  {name}: no collision-free IK at its {"pick" if pick_yaw is None else "place"}  FAIL')
             ok = False
@@ -299,6 +310,8 @@ def run_parts(n, layout, x0, d, top, home, sizes=None, log=print, home_each=True
             part_s += dur
             moves += 1
             ok &= good
+            if on_step:
+                on_step(name, label, dur)
             log(f'    {label:20s} {how:4s} {dur:5.2f} s  end {err:6.3f} mm / {n.rot_err:.3f} deg  '
                 f'{bad} invalid planned states  {"ok" if good else "FAIL"}')
         if home_each:
@@ -336,7 +349,7 @@ def main():
 
     # pallet (20 mm plate, 25 mm margin round the module) and the cooling plate (CAD 355 x 151 x 4)
     n.apply(world=[box('pallet', (0.405, 0.201, 0.020), (x0, 0.0, top - 0.010)),
-                   box('cooling_plate', (0.355, 0.151, 0.004), (x0, 0.0, top + 0.002))])
+                   box('cooling_plate', (0.355, 0.151, 0.004), (x0, 0.0, top + 0.002))] + pallet_pins(x0, top))
     if not n.state_valid(HOME):
         sys.exit('home is in collision with the scene')
 
@@ -417,7 +430,7 @@ def main():
     print(f'  {"PTP home":20s} PTP  {dur:5.2f} s   end error {math.degrees(jerr):6.3f} deg  {"ok" if good else "FAIL"}')
     print(f'  one cell, home to home: {total:.2f} s of motion (no gripper open/close time; accelerations A)')
 
-    n.apply(remove=['pallet', 'cooling_plate', 'cell_1', 'end_plate_A'])
+    n.apply(remove=['pallet', 'cooling_plate', 'pin_a', 'pin_b', 'cell_1', 'end_plate_A'])
     print('PASS' if ok else 'FAIL')
     n.destroy_node()
     rclpy.shutdown()

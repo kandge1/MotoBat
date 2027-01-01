@@ -68,6 +68,8 @@ ASSUMED = dict(
     # GP4 120 mm across, body ending 10 mm short of the TCP (suction cups, A): it places the carrier
     # between side plates 148 mm apart and the CMC beside the busbars (27 Nov: was 160, flush).
     gripper_box={'gp7': (0.024, 0.20, 0.15), 'gp4': (0.06, 0.12, 0.09)},
+    # 1 Jan 2027: the GP4's pin bar (414 mm along the line, line_tools.xacro) is not in this box. It reaches
+    # at most 0.59 m upstream of the stop, still 0.2 m clear of the inspection cell before it.
     # MOTOPAC-RL2D: 329.5 mm work distance is S (catalogue); flange to the exit window is not
     # published: 0.25 m assumed, so tool0 -> focus = 0.5795 m. Head box 0.20 x 0.25 x 0.25.
     scanner_len=0.25 + 0.3295,
@@ -527,6 +529,9 @@ def urdf_fixtures_and_mounts(urdf_path):
         xyz = np.array([float(v) for v in o.get('xyz', '0 0 0').split()])
         rpy = [float(v) for v in o.get('rpy', '0 0 0').split()]
         if j.get('name').startswith('world-') and child in sizes:
+            if rpy[2]:                                       # a turned box (S1's cell ring): its bounds
+                c, s = abs(math.cos(rpy[2])), abs(math.sin(rpy[2]))
+                sizes[child] = np.array([[c, s, 0], [s, c, 0], [0, 0, 1]]) @ sizes[child]
             boxes[child] = (xyz - sizes[child] / 2, xyz + sizes[child] / 2)
         elif j.get('name').endswith('mount'):
             mounts[j.get('name')[:-len('mount')]] = (xyz, rpy)

@@ -3,7 +3,7 @@
 
     ros2 run motobat_coordination record_joint_states.py --out data/layout/executed.npz   (Ctrl-C or --seconds)
 
-Subscribes /<st>/joint_states for the seven stations (line.launch.py) and keeps every sample whose
+Subscribes /<st>/joint_states for the seven stations with an arm (line.launch.py) and keeps every sample whose
 joints moved since the last kept one (more than 1e-4 rad), so long holds cost nothing. Saved per
 station: times (s) and joint positions (rad, joint_1_s .. joint_6_t).
 executed_envelopes.py (motobat_description) sweeps these through the line model: the envelopes of

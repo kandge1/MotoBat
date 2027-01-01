@@ -6,6 +6,11 @@ MoveIt planning, the layout checks and the cycle times do not change, and the GP
 negligible after decimation (each part cut to a few thousand triangles, as tools/module_meshes.py
 does for the module).
 
+> **1 Jan 2027:** S1's cell ring, the whole of S1b (stack press, side-plate heads and channels, laser heads), the S4b
+> press-down tool, the pallet pins and both GP4 grippers are done (`tools/line_cad.py`, STEP in `cad/line/`, see docs/error_budget.md). They are plain shapes that
+> work. Replace any of them with a nicer Fusion model of the same size and origin. Their collision
+> boxes were added with them, so the "visual only" rule below does not describe them.
+
 ## Where files go
 
 | Source | Folder | Committed? |
@@ -32,7 +37,7 @@ https://www.boschrexroth.com/en/de/c/planning-software-mtpro/ . Export STEP of:
 
 | Part | Current box | Origin |
 |---|---|---|
-| Straight conveyor section, any length (1–2 m is fine; I repeat it along the line) | 281 wide, 100 deep, top at z 830; line is 11,719 long | belt top, centreline, at the section's start; +x = travel |
+| Straight conveyor section, any length (1–2 m is fine; I repeat it along the line) | 281 wide, 100 deep, top at z 830; line is 13,139 long | belt top, centreline, at the section's start; +x = travel |
 | Workpiece pallet closest to ours | 405 × 201 × 20 plate | top face centre (the module sits on it) |
 | Stopper unit | none yet | belt top, centreline, under the stop point |
 | Optional: lift/position unit at a stop | none yet | same as stopper |
@@ -57,7 +62,7 @@ Exit window centre at z = 250 (the box's far face); focus 329.5 below it (z = 57
 | Part | Current box | Origin | TCP |
 |---|---|---|---|
 | GP7 cell gripper `s1_gripper`: two fingers clamping a cell's 26.5 × 91 mm ends from above | 24 (x) × 200 (y) × 150 (z) | flange face centre, +z out | z = 150 (finger tips); fingers open along y. Must stay 24 wide in x: it fits between neighbouring cells on a 28 mm pitch |
-| GP4 vacuum gripper `s4a_` / `s5_gripper` (same part twice) | 60 × 120 × 90 body | flange face centre, +z out | cup faces at z = 100 (cups 10 proud of the body) |
+| ~~GP4 vacuum gripper `s4a_` / `s5_gripper`~~ **done 1 Jan**, now with a pin bar | 60 × 120 × 90 body, bar 414 long | flange face centre, +z out | cup faces at z = 100 (cups 10 proud of the body) |
 
 ### 4. Sensors (SICK downloads, check each product page's CAD section)
 

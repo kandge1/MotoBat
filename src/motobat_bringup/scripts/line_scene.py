@@ -6,7 +6,7 @@
 
 Equipment. Each station's robot model (RViz RobotModel on /<st>/robot_description) carries only that
 station's own equipment, and the gates before S3b and S3c belong to no station. This draws the WHOLE
-line from the full line model (motobat_line.urdf.xacro, expanded at start): every fixture box
+line from the full line model (motobat_line.urdf.xacro, expanded at start): the looks of every fixture
 (conveyor, the three line-scan gates, the HC10DT frames, the laser enclosure, magazines, pedestals)
 and a label at each station. Latched on /line/scene (MarkerArray, transient local).
 
@@ -16,8 +16,10 @@ pallet plate and the module as it stands at that point of the line, from a defec
 (--module: a defectgen --out directory with light display copies in vis/, tools/module_meshes.py):
 
     before S1            cooling plate                S1 places the cells and end plates
-    S1 .. S4a            + cells, pads, terminals,    (pre_busbar)
-                           end and side plates
+    S1 .. S1b            + cells, pads, terminals,    (stacked)
+                           end plates
+    S1b .. S4a           + side plates                (pre_busbar)
+    (every pallet also carries its two locating pins, tools/line_cad.py)
     S4a .. S4b           + carrier, busbars           (pre_weld)
     S4b .. S5            + welds                      (post_weld)
     after S5             + CMC, cover                 (finished; the cover drawn see-through)
@@ -31,6 +33,7 @@ leaves once that station's job has succeeded (its /<st>/station_job action statu
 Markers are frame-locked to the pallet frames, so they ride with TF; nothing is re-sent per frame.
 """
 import argparse
+import math
 import re
 import subprocess
 import sys
@@ -50,7 +53,8 @@ from tf2_ros import Buffer, TransformListener
 from visualization_msgs.msg import Marker, MarkerArray
 
 STATIONS = {  # station -> (layout property of its stop, label, module stage arriving, leaving)
-    's1': ('s1_datum_x', 'S1 GP7 cells', 'base', 'pre_busbar'),
+    's1': ('s1_datum_x', 'S1 GP7 cells', 'base', 'stacked'),
+    's1b': ('s1b_datum_x', 'S1b press+side-plates', 'stacked', 'pre_busbar'),
     's3a': ('s3a_datum_x', 'S3a HC10DT pre-busbar', 'pre_busbar', 'pre_busbar'),
     's4a': ('s4a_datum_x', 'S4a GP4 carrier', 'pre_busbar', 'pre_weld'),
     's3b': ('s3b_datum_x', 'S3b HC10DT pre-weld', 'pre_weld', 'pre_weld'),
@@ -58,14 +62,17 @@ STATIONS = {  # station -> (layout property of its stop, label, module stage arr
     's3c': ('s3c_datum_x', 'S3c HC10DT post-weld', 'welded', 'welded'),
     's5': ('s5_datum_x', 'S5 GP4 cover', 'welded', 'finished'),
 }
-BUILDERS = ('s1', 's4a', 's4b', 's5')          # stations that change the module, in line order
+BUILDERS = ('s1', 's1b', 's4a', 's4b', 's5')          # stations that change the module, in line order
 GATES = {'gate_x': 'S2 gate', 'gate_s3b_x': 'gate S3b', 'gate_s3c_x': 'gate S3c'}
 PALLET = (0.405, 0.201, 0.020)        # m (placer_check's pallet)
+PINS = ((-0.195, -0.088), (0.195, -0.088))    # m, the pallet's locating pins (tools/line_cad.py)
+PIN_MESH = 'package://motobat_description/meshes/line/pallet_pin.stl'
 MODULE = (0.355, 0.151, 0.108)        # m, the module envelope (view_reach MODULE)
 
 PRE_BUSBAR = ['cooling_plate', 'cells', 'pads', 'terminals_pos', 'terminals_neg', 'end_plates', 'side_plates']
 STAGE_PARTS = {  # stage -> (defectgen stage folder the meshes come from, parts drawn)
     'base': ('pre_busbar', ['cooling_plate']),
+    'stacked': ('pre_busbar', PRE_BUSBAR[:-1]),      # everything but the side plates
     'pre_busbar': ('pre_busbar', PRE_BUSBAR),
     'pre_weld': ('pre_weld', PRE_BUSBAR + ['carrier', 'busbars']),
     'welded': ('post_weld', PRE_BUSBAR + ['carrier', 'busbars', 'welds']),
@@ -93,11 +100,15 @@ def colour(name):
         return (0.15, 0.15, 0.15, 1.0)
     if 'gate' in name:
         return (0.05, 0.05, 0.05, 1.0)
-    if name.startswith('s4b_roof'):
+    if name.startswith(('s4b_roof', 's1b_roof')):
         return (1.0, 0.55, 0.1, 0.06)     # laser enclosure roof: nearly clear, the arm is seen through it
-    if name.startswith('s4b_wall'):
+    if name.startswith(('s4b_wall', 's1b_wall')):
         return (1.0, 0.55, 0.1, 0.10)     # laser enclosure walls, see-through (the robot model draws them too)
-    if 'mag' in name:
+    if '_channel_' in name:
+        return (0.3, 0.5, 0.8, 0.45)      # S1b's plate channels, see-through: the plates in them are seen
+    if '_fence_' in name:
+        return (0.95, 0.80, 0.10, 0.25)
+    if '_mag_' in name:
         return (0.3, 0.5, 0.8, 1.0)
     return (0.55, 0.55, 0.58, 1.0)
 
@@ -108,22 +119,26 @@ def layout_props():
 
 
 def fixture_boxes():
-    """(name, centre, size) of every box fixed to world in the full line model."""
+    """(name, centre, size, mesh, yaw) of everything fixed to world in the full line model that has looks: a box
+    (mesh None) or a mesh in mm (size None). Collision-only boxes are left out: a mesh draws them."""
     xin = Path(get_package_share_directory('motobat_description')) / 'urdf/motobat_line.urdf.xacro'
     with tempfile.NamedTemporaryFile(suffix='.urdf') as f:
         subprocess.run(['xacro', str(xin), '-o', f.name], check=True)
         root = ET.parse(f.name).getroot()
-    sizes = {}
+    looks = {}
     for link in root.iter('link'):
-        b = link.find('collision/geometry/box')
+        b, m = link.find('visual/geometry/box'), link.find('visual/geometry/mesh')
         if b is not None:
-            sizes[link.get('name')] = [float(v) for v in b.get('size').split()]
+            looks[link.get('name')] = ([float(v) for v in b.get('size').split()], None)
+        elif m is not None:
+            looks[link.get('name')] = (None, m.get('filename'))
     out = []
     for j in root.iter('joint'):
         child = j.find('child').get('link')
-        if j.find('parent').get('link') == 'world' and j.get('name').startswith('world-') and child in sizes:
+        if j.find('parent').get('link') == 'world' and j.get('name').startswith('world-') and child in looks:
             xyz = [float(v) for v in j.find('origin').get('xyz', '0 0 0').split()]
-            out.append((child, xyz, sizes[child]))
+            yaw = float(j.find('origin').get('rpy', '0 0 0').split()[2])
+            out.append((child, xyz, *looks[child], yaw))
     return out
 
 
@@ -134,6 +149,12 @@ def box(ns, i, frame, centre, size, rgba):
     m.pose.orientation.w = 1.0
     m.scale.x, m.scale.y, m.scale.z = (float(v) for v in size)
     m.color.r, m.color.g, m.color.b, m.color.a = rgba
+    return m
+
+
+def mesh(ns, i, frame, xyz, path, rgba):
+    m = box(ns, i, frame, xyz, (0.001, 0.001, 0.001), rgba)              # the meshes are in mm
+    m.type, m.mesh_resource = Marker.MESH_RESOURCE, path
     return m
 
 
@@ -158,8 +179,10 @@ class Scene(Node):
         self.stop_x = {st: prop[key] for st, (key, *_) in STATIONS.items()}
         self.module = module
         arr = MarkerArray()
-        for i, (name, c, s) in enumerate(fixture_boxes()):
-            arr.markers.append(box('fixtures', i, 'world', c, s, colour(name)))
+        for i, (name, c, s, path, yaw) in enumerate(fixture_boxes()):
+            m = box('fixtures', i, 'world', c, s, colour(name)) if path is None else mesh('fixtures', i, 'world', c, path, colour(name))
+            m.pose.orientation.z, m.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+            arr.markers.append(m)
         for i, (st, (key, label, *_)) in enumerate(STATIONS.items()):
             arr.markers.append(text('stations', i, (prop[key], -0.55, self.top + 1.25), label))
         for i, (key, label) in enumerate(GATES.items()):
@@ -196,6 +219,8 @@ class Scene(Node):
 
     def markers(self, key, frame, xyz, stage):
         ms = [box(key, 0, frame, (xyz[0], xyz[1], xyz[2] - PALLET[2] / 2), PALLET, (0.35, 0.3, 0.25, 1.0))]
+        ms += [mesh(key, 100 + i, frame, (xyz[0] + x, xyz[1] + y, xyz[2]), PIN_MESH, (0.85, 0.85, 0.9, 1.0))
+               for i, (x, y) in enumerate(PINS)]
         if self.module is None:
             ms.append(box(key, 1, frame, (xyz[0], xyz[1], xyz[2] + MODULE[2] / 2), MODULE, (0.2, 0.45, 0.9, 0.55)))
         else:

@@ -1,7 +1,7 @@
 #!/usr/bin/python3
-"""The line controller: pallets indexed through all seven stations, every job executed. (refine pass, 29 Nov)
+"""The line controller: pallets indexed through all eight stops, every job executed. (refine pass, 29 Nov)
 
-    ros2 launch motobat_bringup line.launch.py jobs:=true        (seven arms + their station servers)
+    ros2 launch motobat_bringup line.launch.py jobs:=true        (seven arms, S1b's press unit, their station servers)
     ros2 run motobat_coordination line_cycle.py [--pallets 4] [--out data/line/cycle.json]
 
 Live: line_model.Line decides who moves when (WAIT and STOP per station, one pallet per position;
@@ -14,6 +14,9 @@ Line-scan gates: S2 (gate_x in line_layout.xacro) before S3a, gate_s3b_x before 
 before S3c. The chosen inspection plan (2.9 variant s1, user 26 Nov) credits a fixed line-scan pass
 at every stage (module_spec.md §11: "S2 and S3 inspect the same module at the same stage"); the
 last two are in the URDF since refine group 4 (before that, only in this timing, at S2's distance).
+
+S1b and S4b have no queue place (NO_WAIT): each is in a laser enclosure, and a pallet waiting 0.5 m upstream
+would stand in the doorway its shutter has to close (found 1 Jan 2027; S4b had one until then).
 
 Then the same rules are replayed in machine time with each job's measured motion + process time
 (the time a real line would take: a production robot replays taught paths, it does not plan between
@@ -39,8 +42,9 @@ from tf2_ros import TransformBroadcaster
 import line_model as M
 from motobat_interfaces.action import StationJob
 
-ORDER = ('s1', 's3a', 's4a', 's3b', 's4b', 's3c', 's5')
-STAGE = {'s1': 'pre_busbar', 's3a': 'pre_busbar', 's4a': 'pre_busbar', 's3b': 'pre_weld', 's4b': 'pre_weld',
+ORDER = ('s1', 's1b', 's3a', 's4a', 's3b', 's4b', 's3c', 's5')
+NO_WAIT = ('s1b', 's4b')
+STAGE = {'s1': 'pre_busbar', 's1b': 'pre_busbar', 's3a': 'pre_busbar', 's4a': 'pre_busbar', 's3b': 'pre_weld', 's4b': 'pre_weld',
          's3c': 'post_weld', 's5': 'post_weld'}
 TAKT_S = 59.0          # automated module line (2.7: PIA Group reference line, S)
 
@@ -137,7 +141,7 @@ def main():
     a = ap.parse_args()
     stops, gates, top = layout()
     rclpy.init()
-    n = Controller(M.Line(stops, gates, n_pallets=a.pallets), top)
+    n = Controller(M.Line(stops, gates, n_pallets=a.pallets, no_wait=NO_WAIT), top)
     ex = MultiThreadedExecutor()
     ex.add_node(n)
     threading.Thread(target=ex.spin, daemon=True).start()
@@ -156,7 +160,7 @@ def main():
     report = dict(stops=stops, gates=gates, pallets=a.pallets, wall_s=wall, ok=ok, jobs=res, live_cycle_s=live['cycle_s'],
                   machine_job_s=mean, replay={})
     for label, speed in (('18 m/min', M.SPEED), ('12 m/min', 12 / 60)):
-        line, ev = M.replay(stops, gates, mean, a.replay_pallets, speed=speed)
+        line, ev = M.replay(stops, gates, mean, a.replay_pallets, speed=speed, no_wait=NO_WAIT)
         s = M.summary(line, ev, warmup=3)
         table(f'machine time, conveyor {label}', s, mean)
         report['replay'][label] = dict(cycle_s=s['cycle_s'], lead_s=s['lead_s'], utilisation=s['utilisation'])

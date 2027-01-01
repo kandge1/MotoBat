@@ -57,10 +57,50 @@
        suction cups' faces; the cups stand 10 mm proud of the body (A), so the body box ends 90 mm
        from tool0. Placing the CMC (top 101.2 mm) the body then clears the busbars (top 103.6 mm), and
        placing the carrier (3 mm below the side-plate tops) it clears the walls. 120 mm across.
-       (27 Nov: a body flush with the cups and 160 mm across hit both.) -->
+       (27 Nov: a body flush with the cups and 160 mm across hit both.)
+       1 Jan 2027 (docs/error_budget.md; shape: tools/line_cad.py float_gripper): on a floating mount,
+       six 12 mm cups on the part's flat middle (at S4a 4 mm longer: they hold the carrier's deck), with a bar at tool y -88 mm whose two bushes drop over the pallet's pins, so the part lands where
+       the pins are and not where the robot is. That fixes the placing yaw at 180 deg (gp4_check.py
+       PLACE_YAWS). Mass 1.7 kg: 1.2 from the CAD in aluminium + 0.5 for the floating unit (A). Collision:
+       the body box, the bar, and a 14 mm square opening round each 12 mm pin. -->
   <xacro:macro name="gp4_vacuum_gripper" params="prefix">
-    <xacro:box_tool prefix="${prefix}" body="gripper" tcp_name="tcp"
-                    size_x="0.06" size_y="0.12" size_z="0.09" tcp_z="0.10" mass="1.0"/>
+    <link name="${prefix}gripper">
+      <visual>
+        <geometry><mesh filename="package://motobat_description/meshes/line/float_gripper_${prefix[:-1]}.stl" scale="0.001 0.001 0.001"/></geometry>
+        <material name="tool_grey"><color rgba="0.35 0.35 0.38 1"/></material>
+      </visual>
+      <xacro:tool_collision x0="-0.030" x1="0.030" y0="-0.060" y1="0.060" z0="0" z1="0.090"/>
+      <xacro:tool_collision x0="-0.030" x1="0.030" y0="-0.078" y1="-0.060" z0="0.078" z1="0.090"/>
+      <xacro:tool_collision x0="-0.188" x1="0.188" y0="-0.098" y1="-0.078" z0="0.078" z1="0.090"/>
+      <xacro:pin_eye s="-1"/>
+      <xacro:pin_eye s="1"/>
+      <inertial>
+        <origin xyz="0 -0.02 0.055"/>
+        <mass value="1.7"/>
+        <inertia ixx="0.0045" iyy="0.0095" izz="0.0110" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+    <joint name="${prefix}tool0-gripper" type="fixed">
+      <parent link="${prefix}tool0"/>
+      <child link="${prefix}gripper"/>
+    </joint>
+    <link name="${prefix}tcp"/>
+    <joint name="${prefix}gripper-tcp" type="fixed">
+      <parent link="${prefix}gripper"/>
+      <child link="${prefix}tcp"/>
+      <origin xyz="0 0 0.10"/>
+    </joint>
+  </xacro:macro>
+  <xacro:macro name="tool_collision" params="x0 x1 y0 y1 z0 z1">
+    <collision>
+      <origin xyz="${(x0+x1)/2} ${(y0+y1)/2} ${(z0+z1)/2}"/>
+      <geometry><box size="${x1-x0} ${y1-y0} ${z1-z0}"/></geometry>
+    </collision>
+  </xacro:macro>
+  <xacro:macro name="pin_eye" params="s">
+    <xacro:tool_collision x0="${min(s*0.202, s*0.207)}" x1="${max(s*0.202, s*0.207)}" y0="-0.100" y1="-0.076" z0="0.078" z1="0.090"/>
+    <xacro:tool_collision x0="${min(s*0.188, s*0.202)}" x1="${max(s*0.188, s*0.202)}" y0="-0.100" y1="-0.095" z0="0.078" z1="0.090"/>
+    <xacro:tool_collision x0="${min(s*0.188, s*0.202)}" x1="${max(s*0.188, s*0.202)}" y0="-0.081" y1="-0.076" z0="0.078" z1="0.090"/>
   </xacro:macro>
 
   <!-- GP25: MOTOPAC-RL2D remote laser scanner head. -->

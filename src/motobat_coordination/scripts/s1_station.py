@@ -9,7 +9,9 @@ error. (task 3.4)
 
 For each goal, the station (all of it simulated, all of it in this node so the loop only ever sees
 what a real station would report):
-  1. the cell arrives on the infeed at a random pose, with a can height dz off nominal (+-0.3 mm, A);
+  1. the cell buffer turns the wanted cell to the pick point (cell_buffer.py, 1 Jan 2027: the twelve cells
+     of a module are measured for thickness first and placed in the order that lets thick and thin cancel);
+     it stands there at a random pose, with a can height dz off nominal (+-0.3 mm, A);
   2. the infeed point laser reads that height (sigma 5 um, A); the infeed camera locates the cell;
   3. the GP7 (MoveIt, Pilz; OMPL if a straight joint move is blocked) picks it at the located pose
      and places it at nominal + (dx, dy, dyaw);
@@ -20,10 +22,15 @@ what a real station would report):
      (cellvision.locate.parallax_correct). e_k = corrected measurement - nominal.
 A new module_id starts a new module: the placed parts are cleared and end plate A is picked from its
 precision nest and placed (executed); after cell 12, end plate B (refine pass, 27 Nov; until then
-end plate A was only declared in place). End plates are not measured. The gripper's errors carry across modules, as on a
+end plate A was only declared in place). The stack is squeezed at the next stop, S1b, and there every cell
+ends up where the thicknesses put it, not where the GP7 did (stack_press.py, 1 Jan 2027). This node works
+out what S1b will make of its stack: the cell-12 result's message carries 'press' (the true errors before
+and after, and the force). Simplification: the cells are placed at their final pitch; a real stack starts about 5.5 mm
+longer, with its pads not squeezed yet. The loop's measurements are all from before the press. End plates are not measured. The gripper's errors carry across modules, as on a
 real line (k runs across modules).
 
-Parameters (ros2 param): seed, tcp_error [mm, mm, deg], dz_spread, laser_sd, seat_sd (mm);
+Parameters (ros2 param): seed, tcp_error [mm, mm, deg], dz_spread, laser_sd, seat_sd, thickness_sd (mm;
+0.167 reads the sellers' +-0.5 as 3 sigma, A); order_cells (true; false = as they arrive, to compare);
 image_mode 'roi' | 'full' (the stack camera's image on /s1/stack_camera/image: the measured window, or
 a whole 2448 x 2048 mono16 frame, 10 MB, the window pasted in), image_reliable (QoS).
 
@@ -66,6 +73,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / 'motobat_gp7_moveit_config' / 'scripts'))
 sys.path.insert(0, str(HERE.parents[2]))                     # repo root: cellvision
 import placer_check as P  # noqa: E402
+import stack_press as SP  # noqa: E402
+from cell_buffer import CellBuffer  # noqa: E402
 from cellvision import calib as CC  # noqa: E402
 from cellvision import locate as Lo  # noqa: E402
 from cellvision import scenes as SC  # noqa: E402
@@ -90,12 +99,17 @@ class S1Station(Node):
         self.declare_parameter('dz_spread', 0.3)                    # mm (A)
         self.declare_parameter('laser_sd', 0.005)                   # mm (A)
         self.declare_parameter('seat_sd', 0.02)                     # mm (A)
+        self.declare_parameter('thickness_sd', 0.5 / 3)             # mm (A)
+        self.declare_parameter('order_cells', True)
         self.declare_parameter('image_mode', 'roi')
         self.declare_parameter('image_reliable', True)
         self.declare_parameter('pipeline', True)
         g = lambda n: self.get_parameter(n).value  # noqa: E731
         self.rng = np.random.default_rng(g('seed'))
         self.rng_cam = np.random.default_rng(g('seed') + 1)        # the stack camera's noise (worker thread)
+        # the cell buffer's thicknesses have their own stream: the other draws stay as they were
+        self.buffer = CellBuffer(np.random.default_rng(g('seed') + 2), g('thickness_sd'), ordered=bool(g('order_cells')))
+        self.away, self.swap_s = 0.0, 0.0                          # s: arm away from the buffer; the buffer's last exchange
         self.pipeline = bool(g('pipeline'))
         te = g('tcp_error')
         self.tcp_error = (te[0], te[1], math.radians(te[2]))
@@ -109,7 +123,7 @@ class S1Station(Node):
         self.H_in, _ = CC.calibrate(self.cam_in, SC.CELL_TOP, SC.INFEED, rng=self.rng)
         self.H_st, _ = CC.calibrate(self.cam_st, SC.CELL_TOP, (0.0, 0.0), rng=self.rng, n=(37, 17))
         self.mv.apply(world=[P.box('pallet', (0.405, 0.201, 0.020), (self.x0, 0.0, self.top - 0.010)),
-                             P.box('cooling_plate', (0.355, 0.151, 0.004), (self.x0, 0.0, self.top + 0.002))])
+                             P.box('cooling_plate', (0.355, 0.151, 0.004), (self.x0, 0.0, self.top + 0.002))] + P.pallet_pins(self.x0, self.top))
         self.module, self.stack, self.placed = None, [], []
         self.lock = threading.Lock()
         self.pub = self.create_publisher(DefectReport, '/s1/defect_report', 10)
@@ -142,6 +156,7 @@ class S1Station(Node):
         if self.placed:
             self.mv.apply(remove=self.placed)
         self.placed, self.stack, self.module = [], [], module_id
+        self.buffer.start_module()
         return self.place_end_plate('A')
 
     def place_end_plate(self, which):
@@ -171,6 +186,24 @@ class S1Station(Node):
                 self.mv.apply(world=[P.placed_box(name, ep, place)])
                 self.placed.append(name)
         return t
+
+    def press_stack(self):
+        """What S1b's press makes of this stack: x and yaw change, y and height stay. Returns a summary."""
+        placed = np.array(self.stack)                                # x, y, yaw, dz per cell
+        nominal = np.array([SC.nominal_x(k) for k in range(12)])
+        x, force, _ = SP.press(self.buffer.module)
+        yaw = np.radians(SP.yaw_left(np.degrees(placed[:, 2])))
+        self.stack = [(nominal[k] + x[k], placed[k, 1], yaw[k], placed[k, 3]) for k in range(12)]
+        out = lambda ex, ey, a: int(np.sum((np.hypot(ex, ey) > POS_TOL) | (np.abs(np.degrees(a)) > YAW_TOL)))  # noqa: E731
+        r = dict(force_N=float(force), x_before_mm=(placed[:, 0] - nominal).tolist(), x_after_mm=x.tolist(),
+                 yaw_before_deg=np.degrees(placed[:, 2]).tolist(), yaw_after_deg=np.degrees(yaw).tolist(),
+                 out_before=out(placed[:, 0] - nominal, placed[:, 1], placed[:, 2]), out_after=out(x, placed[:, 1], yaw))
+        arrival = self.buffer.worst_x()[1]
+        r.update(order=[int(p) + 1 for p in self.buffer.order], worst_x_mm=float(np.abs(x).max()), worst_x_arrival_mm=arrival)
+        self.get_logger().info(f'{self.module}: pressed to length at S1b ({force:.0f} N); cells out of tolerance '
+                               f'{r["out_before"]} as placed, {r["out_after"]} squeezed; worst along the line {np.abs(x).max():.2f} mm '
+                               f'(the same cells as they arrived: {arrival:.2f})')
+        return r
 
     def move(self, p, yaw, planner):
         good, dur, err, bad = self.mv.go(p, yaw, planner)
@@ -214,7 +247,7 @@ class S1Station(Node):
                                             gsd=self.cam_in.gsd(self.Z)), self.cam_in, SC.CELL_TOP, dz_meas)
         located = (loc['x'], loc['y'], loc['yaw'])
         mz = P.LC.ASSUMED['magazine']['cell'][2]
-        pick = (located[0] / 1e3, located[1] / 1e3, self.top + mz)
+        pick = (self.x0 + located[0] / 1e3, located[1] / 1e3, self.top + mz)
         self.mv.apply(world=[P.placed_box('infeed_cell', size, pick)])
         # 3. pick, then place at nominal + u
         nominal = (self.x0 * 1e3 + SC.nominal_x(k), 0.0, 0.0)
@@ -222,7 +255,7 @@ class S1Station(Node):
         # never changes the branch); the command itself is fixed only as the arm starts toward it
         flip = self.yaw_for((nominal[0] / 1e3, nominal[1] / 1e3, self.top + 0.095), math.pi, up) - math.pi
         pick_yaw = self.yaw_for(pick, math.pi + located[2], up)
-        moves, ok = 0.0, True
+        moves, ok, wait = 0.0, True, 0.0
         name = f'cell_{k + 1}'
         legs = [('PTP', lambda: above(pick), pick_yaw, None), ('LIN', lambda: pick, pick_yaw, 'attach'),
                 ('LIN', lambda: above(pick), pick_yaw, None), ('PTP', lambda: above(place), None, 'placing'),
@@ -243,6 +276,12 @@ class S1Station(Node):
             good, dur = self.move(at(), yaw if yaw is not None else place_yaw, planner)
             ok &= good
             moves += dur
+            self.away += dur
+            if planner == 'PTP' and action is None:                  # above the pick point: is the next cell there yet?
+                wait = max(0.0, self.swap_s - self.away) if k else 0.0
+                moves += wait
+            if yaw is not None and action is None and planner == 'LIN':    # up with the cell: the buffer may turn
+                self.away, self.swap_s = 0.0, self.buffer.swap(k)[1]
             if action == 'attach':
                 self.mv.apply(remove=['infeed_cell'])
                 self.mv.apply(attach=self.mv.attached(name, size))
@@ -271,14 +310,16 @@ class S1Station(Node):
             e = (float('nan'),) * 3                                 # comes in the DefectReport
         else:
             e = self.measure(*job)
+        press = None
         if k == 11:                                                 # the module's last cell: close it
             end_plates_s += self.place_end_plate('B')
+            press = self.press_stack()
         res = CorrectionCmd.Result()
         res.placed = bool(ok)
         res.measured_error = [e[0] / 1e3, e[1] / 1e3, e[2]]
-        res.message = json.dumps(dict(module=self.module, cell=k + 1, motion_s=moves, end_plates_s=end_plates_s, dz_mm=dz, dz_laser_mm=dz_meas,
+        res.message = json.dumps(dict(module=self.module, cell=k + 1, motion_s=moves, end_plates_s=end_plates_s, buffer_wait_s=wait, dz_mm=dz, dz_laser_mm=dz_meas,
                                       truth_mm_mm_rad=truth, located_infeed=located, infeed_true=true_in,
-                                      u_applied_mm_mm_rad=u, u_from=u_from, u_age_s=u_age, pipelined=self.pipeline))
+                                      u_applied_mm_mm_rad=u, u_from=u_from, u_age_s=u_age, pipelined=self.pipeline, press=press))
         goal_handle.succeed()
         return res
 

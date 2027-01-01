@@ -6,6 +6,9 @@
     station   robot          what it does                                 its test
     s1        GP7            12 cells + 2 end plates on a pallet          the placement job; --loop: the
                                                                           camera closed loop (3.4)
+    s1b       (none)         squeezes the stack, welds the side         the job: press, side plates, 4 seams;
+                             plates on while it holds                     --interlock: its laser safety,
+                                                                          live and as logic (3.5b)
     s2        (none)         fixed line-scan gate, the module passes      scan the module with the Ranger3
                              under it                                     model and detect (defectgen)
     s3a/b/c   HC10DT         inspection flight, pre-busbar / pre-weld /   the flight; --scan: scan a module
@@ -14,7 +17,7 @@
     s4b       GP25           laser welds 24 seams in the enclosure        the weld job; --interlock: the
                                                                           laser safety logic (3.5b)
     s5        GP4            places the CMC and the cover                 the placement job
-    line      all seven      pallets through every station (line_cycle)   the line cycle against the takt
+    line      all eight      pallets through every station (line_cycle)   the line cycle against the takt
 
 One station per run: to try two, run the script twice (not "s4a | s5", which is a shell pipe).
 
@@ -37,6 +40,8 @@ Examples
     python3 tools/station.py s1 --repeat 2            # two modules' worth of cell placement
     python3 tools/station.py s1 --loop --modules 2    # the camera loop, K = 0.5, in RViz
     python3 tools/station.py s1 --loop --gains 0 0 0  # open loop, to compare
+    python3 tools/station.py s1b                      # the press and the side plates
+    python3 tools/station.py s1b --interlock          # ... then e-stop, door and press failure in mid-weld
     python3 tools/station.py s2 --stage pre_weld      # the gate's scan + detection, scored
     python3 tools/station.py s3b --scan               # scan + detect through S3b's plan (~5 min)
     python3 tools/station.py s4b --interlock          # weld job, then the interlock check
@@ -53,8 +58,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 VENV_PY = Path.home() / 'motobat/venv/bin/python'
-ROBOT = {'s1': 'GP7', 's3a': 'HC10DT', 's3b': 'HC10DT', 's3c': 'HC10DT', 's4a': 'GP4', 's4b': 'GP25', 's5': 'GP4'}
-STAGE = {'s1': 'pre_busbar', 's3a': 'pre_busbar', 's4a': 'pre_busbar', 's3b': 'pre_weld', 's4b': 'pre_weld',
+ROBOT = {'s1': 'GP7', 's1b': 'press unit', 's3a': 'HC10DT', 's3b': 'HC10DT', 's3c': 'HC10DT', 's4a': 'GP4', 's4b': 'GP25', 's5': 'GP4'}
+STAGE = {'s1': 'pre_busbar', 's1b': 'pre_busbar', 's3a': 'pre_busbar', 's4a': 'pre_busbar', 's3b': 'pre_weld', 's4b': 'pre_weld',
          's3c': 'post_weld', 's5': 'post_weld'}
 PLAN_REACH = REPO / 'data/reach/p29_s1_fixed_band/reach.json'     # what the S3 cells fly (station_server.py)
 PLAN_DIR = REPO / 'data/plan29/s1/arm_fixed'
@@ -220,8 +225,9 @@ def robot_station(a, out):
     node.destroy_node()
     rclpy.try_shutdown()
     verdict = f'{st}: station job {"OK" if ok_all else "FAILED"}'
-    if st == 's4b' and a.interlock:
-        rc = run(['ros2', 'run', 'motobat_safety', 'laser_interlock.py'], a.mem, log=out / 'interlock.log')
+    if st in ('s1b', 's4b') and a.interlock:
+        rc = run(['ros2', 'run', 'motobat_safety', 'interlock_live.py'], a.mem, log=out / 'interlock_live.log') if st == 's1b' else 0
+        rc |= run(['ros2', 'run', 'motobat_safety', 'laser_interlock.py', st], a.mem, log=out / 'interlock.log')
         ok_all &= rc == 0
         verdict += f'; interlock check {"PASS" if rc == 0 else "FAIL"}'
     if st.startswith('s3') and a.scan:
@@ -293,7 +299,7 @@ def whole_line(a, out):
         sys.exit(f'{PLAN_REACH} is missing (see WORKFLOW.md, Phase 3)')
     start(['ros2', 'launch', 'motobat_bringup', 'line.launch.py', 'jobs:=true', f'rviz:={"true" if a.rviz else "false"}',
            *vis_module(a)], out / 'launch.log', a.mem)
-    print('all seven stations starting (~15 s); then line_cycle indexes the pallets through')
+    print('all eight stations starting (~15 s); then line_cycle indexes the pallets through')
     import rclpy
     from rclpy.action import ActionClient
     from motobat_interfaces.action import StationJob
@@ -314,7 +320,7 @@ def whole_line(a, out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], epilog=__doc__.split('Examples', 1)[1],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('station', choices=['s1', 's2', 's3a', 's3b', 's3c', 's4a', 's4b', 's5', 'line'])
+    ap.add_argument('station', choices=['s1', 's1b', 's2', 's3a', 's3b', 's3c', 's4a', 's4b', 's5', 'line'])
     ap.add_argument('--no-rviz', dest='rviz', action='store_false', help='headless; exit when the test is done')
     ap.add_argument('--repeat', type=int, default=1, help='run the station job this many times (robot stations)')
     ap.add_argument('--mem', default='10G', help='memory cap for ROS processes (default 10G)')
@@ -333,7 +339,7 @@ def main():
     g.add_argument('--with-fixed', action='store_true', help='--scan: add the fixed line-scan capture (fixed+arm)')
     g.add_argument('--module', type=Path, default=None, help='a defectgen --out directory to inspect')
     g.add_argument('--scan-mem', default='8G', help='memory cap for scanning and detection (default 8G)')
-    g = ap.add_argument_group('s4b')
+    g = ap.add_argument_group('s1b, s4b')
     g.add_argument('--interlock', action='store_true', help='also check the laser interlock logic (3.5b)')
     g = ap.add_argument_group('line')
     g.add_argument('--pallets', type=int, default=2, help='pallets through the whole line')

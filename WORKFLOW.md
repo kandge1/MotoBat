@@ -602,7 +602,7 @@ ros2 launch motobat_bringup inspector_gazebo.launch.py world:=line
 
 ## Phase 3: the assembly line on ROS (tasks 3.0-3.7, mock hardware, no Gazebo) ##
 # All seven arms planned by MoveIt and driven by ros2_control mock hardware:
-#   S1 GP7 cells -> S2 gate -> S3a HC10DT -> S4a GP4 carrier -> gate -> S3b HC10DT
+#   S1 GP7 cells -> S1b stack press + side plates (no arm) -> S2 gate -> S3a HC10DT -> S4a GP4 carrier -> gate -> S3b HC10DT
 #   -> S4b GP25 weld (laser enclosure) -> gate -> S3c HC10DT -> S5 GP4 CMC + cover
 # The arms really move and really plan. The S3 inspection flights are motion only: the
 # scans and detection are Phase 1's defectgen, run offline. Only S1's cameras measure on ROS.
@@ -619,12 +619,14 @@ colcon build --symlink-install          # once, and after changing a CMakeLists,
 python3 tools/station.py s3c                      # watch the post-weld inspection flight
 python3 tools/station.py s1                       # 12 cells + 2 end plates (~2.5 min with planning)
 python3 tools/station.py s1 --loop --modules 2    # the camera closed loop (K 0.5); --gains 0 0 0 = open
+python3 tools/station.py s1b                      # squeeze the stack, weld the side plates on while it holds
+python3 tools/station.py s1b --interlock          # ... then e-stop, door, press failure and plate loading in mid-weld, and the logic check (~1.5 min)
 python3 tools/station.py s2 --stage pre_busbar    # the fixed gate: scan + detect a module, scored (venv)
 python3 tools/station.py s3b --scan               # flight, then scan + detect through S3b's plan (~5 min, 8 GB)
 python3 tools/station.py s4a                      # busbar carrier
 python3 tools/station.py s4b --interlock          # the welds (beam drawn in RViz), then the laser interlock check
 python3 tools/station.py s5                       # CMC and cover
-python3 tools/station.py line --pallets 2         # all seven stations, pallets indexed through (assembly only)
+python3 tools/station.py line --pallets 2         # all eight stops, pallets indexed through (assembly only)
 #   --no-rviz headless   --repeat N   --mem 10G   --domain 77   (python3 tools/station.py -h for all)
 #   logs: data/stations/<station>/
 # One station per command (a | between two is a shell pipe, not "or").
@@ -646,7 +648,7 @@ ros2 run motobat_gp25_moveit_config welder_check.py             #   24 holds, sc
 
 # The whole line in one ROS graph (task 3.7). Terminal 1:
 ros2 launch motobat_bringup line.launch.py jobs:=true rviz:=true
-#   stations:=s1,s3a     only these (comma list; default all seven)
+#   stations:=s1,s3a     only these (comma list; default all eight; s4b without s3b welds at the taught points)
 #   jobs:=true           a StationJob action server per station (needed by line_cycle)
 #   rviz:=true           RViz: every started station's arm and planning scene, the line's equipment
 #                        and the pallets line_cycle moves (line_scene.py)
@@ -654,7 +656,7 @@ ros2 launch motobat_bringup line.launch.py jobs:=true rviz:=true
 # Terminal 2, once every move_group is up (~10 s; `ros2 action list` shows /<st>/station_job):
 ros2 run motobat_coordination line_check.py          # controllers, TF = line model, all arms jog at once
 ros2 run motobat_coordination line_cycle.py --pallets 2 --out data/line/cycle.json
-#   --pallets N          pallets run live through all seven stations (~4.5 min wall each)
+#   --pallets N          pallets run live through all eight stops (~4.5 min wall each)
 #   --replay-pallets 12  then the same rules in machine time, from the measured job times
 # Prints the line cycle per module at 18 and 12 m/min against the 59 s takt, the bottleneck and
 # each station's share. 29 Nov: 57.3 s at 18 m/min, bottleneck S3c 53.7 s.
@@ -668,6 +670,8 @@ ros2 run motobat_coordination line_cycle.py --pallets 2 --out data/line/cycle.js
 # Layout: is every station far enough from the next? (3.0; light, no ROS graph needed)
 xacro src/motobat_description/urdf/motobat_line.urdf.xacro -o /tmp/line.urdf
 /usr/bin/python3 src/motobat_description/scripts/layout_check.py --verify /tmp/line.urdf   # no link in a fixture
+#   it flies S3's old 2.5 plan, so it reports s3b_/s3c_ against their gate_post_l. The plan in use is
+#   clear of them: see executed_envelopes.py below
 /usr/bin/python3 src/motobat_description/scripts/layout_check.py --plot data/layout/line_layout.png
 # ...and on what the arms really did: record the line while line_cycle runs (Terminal 3,
 # stop it with Ctrl-C after line_cycle ends; it saves on Ctrl-C or SIGTERM), then sweep:
@@ -691,7 +695,11 @@ ros2 run motobat_coordination decision_check.py              # --credit data/dec
 # Safety (3.5, 3.5b; numpy, no ROS graph unless marked):
 ros2 run motobat_safety ssm_design.py --cell s3a --plot data/safety/ssm_design.png   # scanner fields
 ros2 run motobat_safety ssm_sim.py --reach data/reach/p29_s1_fixed_band/reach.json --plot data/safety/ssm_sim.png
-ros2 run motobat_safety laser_interlock.py                   # laser door/shutter logic, all event sequences
+ros2 run motobat_safety laser_interlock.py                   # laser door/shutter logic of S4b and S1b, all event sequences
+ros2 run motobat_safety interlock_live.py                    # S1b's, on the running station (stations:=s1b jobs:=true)
+ros2 topic pub --once -w 1 /s1b/safety_event std_msgs/msg/String "{data: estop_press}"   # by hand; then estop_release, reset
+ros2 topic pub --once -w 1 /s1b/load_plates std_msgs/msg/Int32 "{data: 100}"             # a person loads 100 side plates a side from outside
+~/motobat/venv/bin/python analysis/s1b_check.py             # S1b: nothing overlaps; laser light out of the plate channels (~30 s)
 ros2 run motobat_safety pl_estimate.py                       # ISO 13849-1 performance level estimate
 ros2 run motobat_safety pfl_compare.py --cycle data/line/cycle.json   # force limiting vs SSM, line cycle
 # SSM live on ROS (S3a slows and stops on its path when a simulated person walks in):

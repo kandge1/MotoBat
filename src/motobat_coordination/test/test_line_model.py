@@ -50,3 +50,14 @@ def test_every_pallet_gets_every_job_once_and_in_order():
         assert seq == ['a', 'b', 'c']
     exits = [p.left_t for p in sorted(line.done, key=lambda p: p.pid)]
     assert exits == sorted(exits)                     # no overtaking
+
+
+def test_a_stop_without_a_queue_place():
+    """b has no wait position: the pallet goes from stop a straight to stop b, and a pallet can't leave a
+    while b is busy, so it blocks a instead of standing in b's doorway."""
+    line, ev = M.replay([('a', 0.0), ('b', 1.5)], [], {'a': 5.0, 'b': 20.0}, 4, no_wait=('b',))
+    assert [p[:2] for p in line.positions] == [('wait', 'a'), ('stop', 'a'), ('stop', 'b'), ('out', None)]
+    t = {(k, st, p): v for v, k, st, p in ev}
+    assert t['job_start', 'b', 0] == pytest.approx(t['job_end', 'a', 0] + 1.5 / V + SETTLE)
+    assert t['job_start', 'b', 1] == pytest.approx(t['job_end', 'b', 0] + CLEAR_S + 1.5 / V + SETTLE)
+    assert t['job_end', 'a', 1] < t['job_end', 'b', 0]                     # a was done, and had to hold its pallet

@@ -7,7 +7,8 @@ The conveyor (S: Bosch Rexroth TS 2plus, boschrexroth.com/en/us/c/transfer-syste
 29 Nov: "Conveyor speed: 6/9/12/15/18 m/min", pallets up to 240 kg, 160 x 160 to 1,200 x 1,200 mm;
 ours is 405 x 201 mm) is an accumulation conveyor: the belt runs, stoppers hold pallets. Positions,
 in line order: for each station a WAIT position (a stopper `wait_m` upstream of the stop: the next
-pallet queues there) and its STOP, then OUT (the outfeed, always free). A pallet moves from one
+pallet queues there; none for the stations in `no_wait`, whose pallet comes straight from the stop before)
+and its STOP, then OUT (the outfeed, always free). A pallet moves from one
 position to the next when
     the next position is free (one pallet per position), and
     it is not at a stop with its job still running (the station releases it with the arm home).
@@ -43,11 +44,13 @@ class Pallet:
 
 class Line:
     def __init__(self, stops, gates=(), speed=SPEED, scan_speed=SCAN_SPEED, scan_m=SCAN_M,
-                 wait_m=WAIT_M, clear_m=CLEAR_M, settle_s=SETTLE_S, n_pallets=1):
-        """stops: [(station, x m)] in line order. gates: [x m] of line-scan gates."""
+                 wait_m=WAIT_M, clear_m=CLEAR_M, settle_s=SETTLE_S, n_pallets=1, no_wait=()):
+        """stops: [(station, x m)] in line order. gates: [x m] of line-scan gates. no_wait: stations without
+        a queue place (the laser enclosures: a pallet waiting 0.5 m upstream would stand in the doorway, and
+        the shutter has to close)."""
         self.positions = []
         for st, x in stops:
-            self.positions += [('wait', st, x - wait_m), ('stop', st, x)]
+            self.positions += ([] if st in no_wait else [('wait', st, x - wait_m)]) + [('stop', st, x)]
         self.positions.append(('out', None, stops[-1][1] + 1.0))
         self.gates = list(gates)
         self.speed, self.scan_speed, self.scan_m = speed, scan_speed, scan_m
