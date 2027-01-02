@@ -330,12 +330,12 @@ class Interlock:
 
 
 # S4b's cycle, s (A unless marked): laser-rated roller shutter 1.0 s per stroke, pallet
-# lift-and-clamp 0.5 s each way, weld 10.7 s (task 3.3b: 4.68 s of motion + 24 x 0.25 s of scanning), and at each of the
+# lift-and-clamp 0.5 s each way, weld 11.2 s (welder_check.py: 5.17 s of motion + 24 x 0.25 s of scanning), and at each of the
 # 24 welds STILL_S until the robot's safety unit has seen it stand still,
 # laser off before a shutter or the door may open: T_OFF scans. S1b's shutters run while its press closes and
 # opens, and add no time (station_server.py S1B_S).
 SHUTTER_S, STILL_S = 1.0, 0.05
-TIMING = dict(shutter_in_close=SHUTTER_S, clamp=0.5, weld=10.7, standstill=24 * STILL_S, laser_off=T_OFF * SCAN_MS / 1e3, unclamp=0.5,
+TIMING = dict(shutter_in_close=SHUTTER_S, clamp=0.5, weld=11.2, standstill=24 * STILL_S, laser_off=T_OFF * SCAN_MS / 1e3, unclamp=0.5,
               shutter_out_open=SHUTTER_S)
 
 

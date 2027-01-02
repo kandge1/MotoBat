@@ -35,6 +35,19 @@ unless docs/error_budget.md gives a source; change them here and re-run.
     s4b_press_frame    S4b hold-down: four posts and their lift cylinders. Origin: pallet-top datum.
     s4b_press_plate    the moving plate: 24 sprung sleeves, one round each weld, and two bushes for the
                        pallet pins. Drawn pressed down. Origin: pallet-top datum.
+    s4b_scanner        the GP25's laser head (MOTOPAC-RL2D) on its bracket, shaped after the drawings in Yaskawa's manual
+                       (analysis/scanner_head.py, +-5 mm): housing, lower plate, air knife, plugs, fibre. Origin: tool0.
+    cell_gripper       the GP7's gripper: two fingers that hold a cell or an end plate by its ends, 30 mm down from its
+                       top, and two stops on its top. Origin: tool0, +z out; the top of the part is at 150.
+
+    Frames and furniture, looks only: each stays inside the collision boxes of line_fixtures.xacro (layout_check.py
+    --verify tests that), so the robots' planning does not change. Sizes come from line_layout.xacro and the numbers
+    below, which are line_fixtures.xacro's. Aluminium profile unless it is a pedestal or a magazine.
+    Origin: on the floor, on the line's centreline, at the x of the stop, the gate or the camera.
+    gate_frame, portal_frame, camera_frame       line-scan gate; the frame an HC10DT hangs from; S1's camera frames
+    s1b_enclosure_frame, s4b_enclosure_frame     the laser cells' frames with their doors (the panels are boxes in the URDF)
+    pedestal_s1, pedestal_gp4, pedestal_gp25     robot pedestals. Origin: under the robot's base, on the floor.
+    mag_end_plate, mag_carrier, mag_cmc, mag_cover   magazines with their stack of parts. Origin: under the stack, on the floor.
     cmc                the CMC's twelve 6.0 mm peg holes opened to CMC_HOLE, inside the files Fusion exported
                        (cad/module/cmc.step, and the CMC in module_assembled.step); then meshes/module/cmc.stl.
 """
@@ -288,6 +301,166 @@ def s4b_press_plate():
     cut(s, holes + rods + [cyl(x0, yb, z0 - 7, z1 + 1, BUSH_D)] + slot(x1, yb, z0 - 7, z1 + 1, BUSH_D, 4.0))
 
 
+def s4b_scanner():
+    """Drawn in the beam's frame (z down the beam, x away from the robot, 0 = protective glass), then turned onto the flange."""
+    def post(x, y, z0, z1, d):
+        return cyl(x, y, z0, z1, d)
+    x0, x1, y0, y1 = -50.0, 106.0, -164.0, 51.0                            # housing, measured
+    body = [box(x0 + 3, x1 - 3, y0 + 3, y1 - 3, -270, -60), box(x0, x1, y0, y1, -282, -270), box(x0, x1, y0, y1, -60, -48)]
+    body += [post(x, y, -288, -46, 12) for x in (x0 + 8, x1 - 8) for y in (y0 + 8, y1 - 8)]
+    ring = post(0, 0, -50, 0, 76)
+    plate = [box(-59, 116, -168, 53, -15, -12.5)] + [post(x, y, -50, -14, 10) for x, y in ((-44, -140), (92, -140), (92, 38), (-44, 44))]
+    knife = [box(-40, -37, -65, 33, -14, 172), box(37, 40, -65, 33, -14, 172), box(-40, 40, 30, 33, -14, 172), box(-40, 40, -65, 33, 169, 172),
+             box(-45, 78, -90, 52, 133, 135), box(-38, 38, -64, -44, 118, 150), box(-12, 18, -98, -63, 128, 165), cyl(3, -78, 160, 212, 30)]
+    plugs = [cyl(x, y, -355, -281, 28) for x, y in ((-27, -57), (-27, -90), (-27, -123), (40, -137))]
+    fibre = [cyl(52, -62, -345, -281, 70, 50), cyl(52, -62, -372, -344, 46), cyl(52, -62, -468, -371, 36), cyl(52, -62, -600, -467, 12)]
+    water = [box(-45, 5, 47, 78, -262, -205), box(18, 55, 47, 78, -262, -205), cyl(-20, 64, -275, -261, 10), cyl(36, 64, -275, -261, 10)]
+    harness = [cyl(-76, 62, -268, -62, 36), box(-72, -46, 30, 60, -250, -240), box(-72, -46, 30, 60, -90, -80)]
+    ribs = [box(-76, -72, -131, 18, -248, -62)] + [box(-74, -49, y, y + 6, -248, -62) for y in (-131, -95, -59, -23, 11)]
+    head = body + [ring] + plate + knife + plugs + fibre + water + harness + ribs
+    occ.rotate(head, 0, 0, 0, 0, 1, 0, -math.pi / 4)
+    k = 329.5 * math.sqrt(0.5)
+    occ.translate(head, -275 + k, 53, 493 - k)                            # the glass, from tool0 (line_tools.xacro)
+    # the bracket: a plate on the flange and two cheeks, cut slanted where they meet the ribs
+    b = [cut(box(-46, 35, -76, 76, 0, 9), [cyl(0, 0, -1, 10, 50)])[0]]
+    for y in (-76, 70):
+        pts = [occ.addPoint(x, y, z) for x, z in ((35, 1), (-46, 1), (-46, 96), (-14, 128), (35, 79))]
+        face = occ.addPlaneSurface([occ.addCurveLoop([occ.addLine(p, q) for p, q in zip(pts, pts[1:] + pts[:1])])])
+        b += [e for e in occ.extrude([(2, face)], 0, 6, 0) if e[0] == 3]
+    s = occ.fuse([b[0]], b[1:] + head)[0]
+    beam = (3, occ.addCone(0, 0, -20, 0, 0, 200, 20, 15))                 # the beam's way out: clear through glass holder and air knife
+    occ.rotate([beam], 0, 0, 0, 0, 1, 0, -math.pi / 4)
+    occ.translate([beam], -275 + k, 53, 493 - k)
+    cut(s, [beam])
+
+
+# --- the cell gripper ---
+FINGER_Y, FINGER_Z = (75.0, 90.0), (150.0, 180.0)    # collision boxes of the finger tips, line_tools.xacro
+
+
+def cell_gripper():
+    """24 mm wide in x, like its box: it goes between neighbouring cells."""
+    parts = [box(-11, 11, -32, 32, 0, 14), box(-11, 11, -92, 92, 14, 58), box(-7, 7, -94, 94, 58, 66)]     # adapter, body, rail
+    for s in (-1, 1):
+        def ybox(x, a, b, z0, z1):
+            return box(-x, x, min(s * a, s * b), max(s * a, s * b), z0, z1)
+        parts += [ybox(12, 92, 99, 12, 60), ybox(12, 66, 92, 62, 84), ybox(12, 79, 89, 84, FINGER_Z[1]),                 # end cap, carriage, finger
+                  ybox(10, FINGER_Y[0], 79, FINGER_Z[0] + 3, FINGER_Z[1] - 2), cyl(0, s * 35, 58, 140, 10),
+                  cyl(0, s * 35, 140, 149, 16)]                                                                         # rubber pad, stop
+    occ.fuse([parts[0]], parts[1:])
+
+
+# --- frames and furniture ---
+def layout(name):
+    """A number, or a list of numbers, from line_layout.xacro, in mm."""
+    text = (ROOT / 'src/motobat_description/urdf/line_layout.xacro').read_text()
+    v = re.search(rf'name="{name}"\s+value="(?:\$\{{)?\[?([-\d., ]+)\]?', text).group(1)
+    n = [1e3 * float(t) for t in v.split(',')]
+    return n if len(n) > 1 else n[0]
+
+
+def profile(x0, x1, y0, y1, z0, z1):
+    """An aluminium profile along its longest side: 8 mm grooves, one per 50 mm of width (profiles up to 60: one)."""
+    lim = [(x0, x1), (y0, y1), (z0, z1)]
+    along = max(range(3), key=lambda i: lim[i][1] - lim[i][0])
+    grooves = []
+    for a in range(3):                                      # the face pair normal to a, grooves spaced along b
+        if a == along:
+            continue
+        b = 3 - along - a
+        mid, width = sum(lim[b]) / 2, lim[b][1] - lim[b][0]
+        at = (mid - 25, mid + 25) if width > 80 else (mid,)
+        for c in at:
+            for f, into in ((lim[a][0], 1), (lim[a][1], -1)):
+                g = [None] * 3
+                g[along], g[b] = (lim[along][0] - 1, lim[along][1] + 1), (c - 4, c + 4)
+                g[a] = tuple(sorted((f - into, f + 7 * into)))
+                grooves.append(box(*g[0], *g[1], *g[2]))
+    return cut(box(x0, x1, y0, y1, z0, z1), grooves)
+
+
+def post(x, y, z1, w):
+    """A standing profile on a levelling foot."""
+    return profile(x - w / 2, x + w / 2, y - w / 2, y + w / 2, 40, z1) + [cyl(x, y, 0, 14, 0.9 * w), cyl(x, y, 14, 41, 0.3 * w)]
+
+
+def portal(y_lo, y_hi, z, w, more=()):
+    """Two posts and a beam across the line, its underside at z."""
+    parts = post(0, y_lo, z, w) + post(0, y_hi, z, w) + profile(-w / 2, w / 2, y_lo - w / 2, y_hi + w / 2, z, z + w) + list(more)
+    occ.fuse([parts[0]], parts[1:])
+
+
+def portal_frame():
+    """With the column an HC10DT hangs from: a tube between two flanges, four ribs under the beam."""
+    y, z0, z1 = -layout('s3_base_d'), layout('pallet_top_z') + layout('s3_base_bz'), 2450.0
+    drop = [box(-98, 98, y - 98, y + 98, z0, z0 + 22), cyl(0, y, z0 + 22, z1 - 22, 130), box(-98, 98, y - 98, y + 98, z1 - 22, z1)]
+    drop += [cyl(sx * 78, y + sy * 78, z0 + 22, z0 + 34, 20) for sx in (-1, 1) for sy in (-1, 1)]                       # bolt heads
+    for z, h in ((z0 + 22, 90), (z1 - 22, -90)):
+        drop += [box(-90, 90, y - 5, y + 5, min(z, z + h), max(z, z + h)), box(-5, 5, y - 90, y + 90, min(z, z + h), max(z, z + h))]
+    portal(-1800, 1320, z1, 100, drop)
+
+
+def pedestal(w, h):
+    r = w / 2
+    parts = [box(-r, r, -r, r, 0, 20), box(-0.31 * w, 0.31 * w, -0.31 * w, 0.31 * w, 20, h - 20), box(-r, r, -r, r, h - 20, h)]
+    parts += [box(a - 5, a + 5, -r + 6, r - 6, z, z + 70) for a in (-0.2 * w, 0.2 * w) for z in (20, h - 90)]            # ribs
+    parts += [cyl(sx * 0.42 * w, sy * 0.42 * w, 20, 32, 18) for sx in (-1, 1) for sy in (-1, 1)]                          # floor bolts
+    occ.fuse([parts[0]], parts[1:])
+
+
+def pedestal_gp25():
+    h = layout('s4b_base_h')
+    cut(box(-250, 250, -250, 250, 0, h), [cyl(sx * 220, sy * 220, h - 20, h + 1, 36) for sx in (-1, 1) for sy in (-1, 1)])
+
+
+def magazine(part, lx, ly, lz):
+    """A closed stand with a lift in it, four corner guides, and the stack of parts (lx, ly) whose top is the pick
+    height. The collision box is 20 mm larger than the part all round and ends under the part to be picked."""
+    h = layout('pallet_top_z') + layout(part)[2] - lz
+    x, y, guide = lx / 2 + 20, ly / 2 + 20, 24.0
+    parts = [box(-x + 8, x - 8, -y + 8, y - 8, 0, 60), box(-x, x, -y, y, 60, h - 260), box(-lx / 2, lx / 2, -ly / 2, ly / 2, h - 261, h)]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            gx, gy = min(guide, 0.4 * lx), min(guide, 0.4 * ly)                          # thin parts: short guides
+            a, b = sorted((sx * x, sx * (x - 18))), sorted((sy * y, sy * (y - 18 - gy)))
+            c, d = sorted((sx * x, sx * (x - 18 - gx))), sorted((sy * y, sy * (y - 18)))
+            parts += [box(*a, *b, h - 261, h), box(*c, *d, h - 261, h)]
+    occ.fuse([parts[0]], parts[1:])
+
+
+def enclosure_frame(st, doors):
+    """A laser cell's frame, in the 50 mm of its walls: corners, top and bottom rails, the pallet openings'
+    surrounds and the doors [(side, x0, x1, top)], each with a small window frame and a handle."""
+    x = [layout(f'{st}_wall_{w}_x') - layout(f'{st}_datum_x') for w in ('up', 'down')]
+    y = [-layout('s1b_wall_y'), layout('s1b_wall_y')] if st == 's1b' else [layout('s4b_wall_y_lo'), layout('s4b_wall_y_hi')]
+    z, t = layout(f'{st}_roof_z'), 25.0
+    parts = []
+    for a in x:
+        for b in y:
+            parts += profile(a - t, a + t, b - t, b + t, 0, z)
+        for b in (-195.0, 195.0):
+            parts += profile(a - t, a + t, b - t, b + t, 0, z)                            # beside the pallet opening
+        for c in (0.0, 650.0, 1100.0):
+            parts += profile(a - t, a + t, -170, 170, c, c + 50)
+        for b0, b1 in ((y[0] + t - 10, -220), (220, y[1] - t + 10)):
+            parts += [box(a - t, a + t, b0, b1, c, c + 50) for c in (0.0, z - 50)]
+    for b in y:
+        for c in (0.0, z - 50):
+            parts += profile(x[0] + t, x[1] - t, b - t, b + t, c, c + 50)
+        parts += profile(x[0] - t, x[1] + t, b - t, b + t, z, z + 50)
+    for a in (x[0], sum(x) / 2, x[1]):
+        parts += profile(a - t, a + t, y[0] + t - 10, y[1] - t + 10, z, z + 50)                     # the roof's rails
+    for side, d0, d1, top in doors:
+        b = y[0] if side < 0 else y[1]
+        for a in (d0, d1):
+            parts += profile(a - t, a + t, b - t, b + t, 50, top)
+        parts += profile(d0 + t, d1 - t, b - t, b + t, top - 50, top)
+        m, w = (d0 + d1) / 2, 0.72 * top
+        ring = cut(box(m - 130, m + 130, b - 14, b + 14, w - 110, w + 110), [box(m - 105, m + 105, b - 15, b + 15, w - 85, w + 85)])
+        parts += ring + [box(d1 - 70, d1 - 50, b - 22, b + 22, 0.45 * top, 0.45 * top + 160)]
+    occ.fuse([parts[0]], parts[1:])
+
+
 def open_cmc_holes(path):
     """Open the CMC's twelve 6.0 mm peg holes to CMC_HOLE in a STEP file that Fusion exported, in place.
 
@@ -374,7 +547,14 @@ def cmc():
 PARTS = dict(pallet_pin=pallet_pin, float_gripper_s4a=lambda: float_gripper('s4a'), float_gripper_s5=lambda: float_gripper('s5'), s1b_press_arm=s1b_press_arm,
              s1b_press_base=s1b_press_base, s1b_side_stand=s1b_side_stand, s1b_side_head=s1b_side_head, s1b_weld_pair=s1b_weld_pair,
              s1b_plate_channel_hi=lambda: s1b_plate_channel(1), s1b_plate_channel_lo=lambda: s1b_plate_channel(-1), s1b_plate_feeder=s1b_plate_feeder,
-             cell_ring=cell_ring, cell_ring_base=cell_ring_base, s4b_press_frame=s4b_press_frame, s4b_press_plate=s4b_press_plate,
+             cell_ring=cell_ring, cell_ring_base=cell_ring_base, s4b_press_frame=s4b_press_frame, s4b_press_plate=s4b_press_plate, s4b_scanner=s4b_scanner,
+             cell_gripper=cell_gripper, gate_frame=lambda: portal(-300, 300, 1600, 60), camera_frame=lambda: portal(-1350, 350, 1688, 40),
+             portal_frame=portal_frame, pedestal_s1=lambda: pedestal(260, layout('s1_base_h')), pedestal_gp4=lambda: pedestal(220, layout('s4a_base_h')),
+             pedestal_gp25=pedestal_gp25, mag_end_plate=lambda: magazine('mag_end_plate', 10.25, 148, 101),
+             mag_carrier=lambda: magazine('mag_carrier', 333, 146, 7), mag_cmc=lambda: magazine('mag_cmc', 250, 50, 3.2),
+             mag_cover=lambda: magazine('mag_cover', 355, 151, 2),
+             s1b_enclosure_frame=lambda: enclosure_frame('s1b', [(-1, -215, 355, 1300), (1, -215, 355, 1300)]),
+             s4b_enclosure_frame=lambda: enclosure_frame('s4b', [(-1, -345, 300, 2050)]),
              cmc=cmc)
 DENSITY = dict(float_gripper_s4a=2.70e-6, float_gripper_s5=2.70e-6, s1b_press_arm=7.85e-6, s4b_press_plate=2.70e-6, pallet_pin=7.85e-6)   # kg/mm^3
 
@@ -394,7 +574,7 @@ def build(name):
         p.parent.mkdir(parents=True, exist_ok=True)
     if name != 'cmc':                          # cmc.step is Fusion's own file: edited above, never rewritten by gmsh
         gmsh.write(str(step))
-    for k, v in (('Mesh.MeshSizeFromCurvature', 36), ('Mesh.MeshSizeMax', 200), ('Mesh.MeshSizeExtendFromBoundary', 0),
+    for k, v in (('Mesh.MeshSizeFromCurvature', 12 if name in ('s4b_scanner', 'cell_gripper') else 36), ('Mesh.MeshSizeMax', 200), ('Mesh.MeshSizeExtendFromBoundary', 0),
                  ('Mesh.Binary', 1)):
         gmsh.option.setNumber(k, v)
     gmsh.model.mesh.generate(2)

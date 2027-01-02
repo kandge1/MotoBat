@@ -43,6 +43,10 @@
   (the Gazebo world, the safety zones and the recorded plans hold those positions). 1.42 = the GP7's
   recorded reach downstream of its stop (0.609) + 0.10 clear + S1b's enclosure (0.705), rounded up.
   S1b has no queue place before it: a pallet waiting there would stand in the enclosure's doorway.
+  1 Jan 2027, later: the GP25's laser head is now the real one (line_tools.xacro): beside the flange, beam at 45 deg
+  to it. layout_check.py's search with that head puts the GP25 0.70 m out, on a 50 mm base plate (it was 0.55 m out on a
+  0.20 m pedestal): 27 % joint margin, envelope x -0.33 .. +0.28. Its enclosure grew 62 mm upstream and 0.18 m to the
+  back; no stop moved.
 -->
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
 
@@ -64,11 +68,11 @@
 
   <!-- S4b laser enclosure: wall centre planes along the line (0.05 m walls, 0.10 m inside
        the GP25's envelope); across the line and up, from its envelope plus 0.10 m. -->
-  <xacro:property name="s4b_wall_up_x"   value="6.308"/>
+  <xacro:property name="s4b_wall_up_x"   value="6.246"/>
   <xacro:property name="s4b_wall_down_x" value="7.100"/>
-  <xacro:property name="s4b_wall_y_lo"   value="-1.06"/>
+  <xacro:property name="s4b_wall_y_lo"   value="-1.24"/>
   <xacro:property name="s4b_wall_y_hi"   value="0.31"/>
-  <xacro:property name="s4b_roof_z"      value="1.90"/>
+  <xacro:property name="s4b_roof_z"      value="2.20"/>   <!-- + room for the fibre to bend above its plug (A) -->
 
   <!-- S1b laser enclosure: wall centre planes, symmetric across the line. The side plates come in
        upstream of the stop, so the upstream wall is further out. Each side wall has a plate channel through it,
@@ -88,7 +92,7 @@
        d = base distance from the centreline, h = base_link above the floor. -->
   <xacro:property name="s1_base_d"  value="0.300"/>  <xacro:property name="s1_base_h"  value="0.450"/>
   <xacro:property name="s4a_base_d" value="0.300"/>  <xacro:property name="s4a_base_h" value="0.675"/>
-  <xacro:property name="s4b_base_d" value="0.550"/>  <xacro:property name="s4b_base_h" value="0.200"/>
+  <xacro:property name="s4b_base_d" value="0.700"/>  <xacro:property name="s4b_base_h" value="0.050"/>
   <xacro:property name="s5_base_d"  value="0.300"/>  <xacro:property name="s5_base_h"  value="0.675"/>
 
   <!-- Locating pins on every pallet, pallet-top datum (tools/line_cad.py PINS; docs/error_budget.md):

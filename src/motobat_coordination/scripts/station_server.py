@@ -422,9 +422,9 @@ class Station(Node):
                 self.draw_s4b()
 
     def in_weld_zone(self, q):
-        p, R = self.gp25.urdf.fk(q)
+        p, R = self.gp25.tcp_at(q)                                    # the focus; its z = down the beam
         turn = P.LC.D.rz(math.pi / 2)                                 # the base faces the line (line_layout.xacro)
-        x, y, z = self.base + turn @ (p + R[:, 2] * self.gp25.tcp) - (self.x0, 0.0, self.top + W.WELD_Z)
+        x, y, z = self.base + turn @ p - (self.x0, 0.0, self.top + W.WELD_Z)
         lx, ly, lz, tilt = WELD_ZONE
         return abs(x) <= lx and abs(y) <= ly and abs(z) <= lz and R[2, 2] <= -math.cos(tilt)
 

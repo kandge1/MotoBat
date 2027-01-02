@@ -4,9 +4,9 @@
 # forward kinematics by motobat_description/scripts/derive_opw.py gp25 (task 3.1); reach to the
 # wrist centre 1729.8 mm vs the data sheet's 1730 (S). The plugin re-checks them at load.
 #
-# The tip is s4b_focus: the MOTOPAC-RL2D scanner's focal point, 579.5 mm past tool0 (329.5 mm
-# work distance, S; flange to window 250 mm, A). OPW solves for tool0; the plugin measures the
-# offset from the robot model. Offsets in radians (no deg() in ROS 2), signs integers.
+# The tip is s4b_focus: the MOTOPAC-RL2D scanner's focal point, beside the flange with the beam at 45 deg
+# to it (line_tools.xacro, measured by analysis/scanner_head.py). OPW solves for tool0; the plugin
+# measures the offset from the robot model. Offsets in radians (no deg() in ROS 2), signs integers.
 welder_arm:
   kinematics_solver: motobat_opw_kinematics_plugin/OPWKinematicsPlugin
   kinematics_solver_search_resolution: 0.005

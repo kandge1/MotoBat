@@ -21,7 +21,7 @@
                           (a laser-rated roller shutter closes it while the beam is live; 3.5b),
                           two side walls, a roof. The -y side wall carries the interlocked
                           operator door (not modelled as a separate part).
-    pedestals             under each floor robot's base (all four, the GP25's 0.20 m)
+    pedestals             under each floor robot's base (three pedestals; the GP25's is a 50 mm plate)
     magazines             one per fed part, top = the part's pick height minus its height
     S1 cell buffer        a ring of twelve pockets that turns the wanted cell to the GP7's pick point
                           (1 Jan 2027, cell_buffer.py). Collision: the plate as three boxes, and the eleven
@@ -46,10 +46,12 @@
   <material name="fence_yellow"><color rgba="0.95 0.80 0.10 0.25"/></material>
 
   <!-- an axis-aligned box from (x0, y0, z0) to (x1, y1, z1) in world -->
-  <xacro:macro name="fixture_box" params="name x0 x1 y0 y1 z0 z1 material">
+  <xacro:macro name="fixture_box" params="name x0 x1 y0 y1 z0 z1 material panel:=0">
+    <!-- panel: how thick to draw the thinnest side (0: as it is), so that a frame round it can be seen -->
+    <xacro:property name="thin" value="${min(x1-x0, y1-y0, z1-z0)}"/>
     <link name="${name}">
       <visual>
-        <geometry><box size="${x1-x0} ${y1-y0} ${z1-z0}"/></geometry>
+        <geometry><box size="${panel if panel and x1-x0 == thin else x1-x0} ${panel if panel and y1-y0 == thin else y1-y0} ${panel if panel and z1-z0 == thin else z1-z0}"/></geometry>
         <material name="${material}"/>
       </visual>
       <collision>
@@ -77,7 +79,8 @@
     </joint>
   </xacro:macro>
 
-  <!-- looks only: a mesh from meshes/line (mm), placed in world -->
+  <!-- looks only: a mesh from meshes/line (mm), placed in world. One called *_looks draws the hidden boxes of its
+       station and has to stay inside them (layout_check.py's verify option tests it) -->
   <xacro:macro name="fixture_mesh" params="name mesh x y z material yaw:=0">
     <link name="${name}">
       <visual>
@@ -124,12 +127,13 @@
        unprefixed names (Gazebo world, layout_check); the gates before S3b and S3c are prefixed g3b_ and
        g3c_ (not s3b_: they are not that cell's fixtures and its MoveIt scene does not carry them). -->
   <xacro:macro name="gate_fixture" params="prefix:='' x:=${gate_x}">
-    <xacro:fixture_box name="${prefix}gate_post_l" x0="${x-0.03}" x1="${x+0.03}" y0="0.27" y1="0.33"
-                       z0="0" z1="1.60" material="frame_grey"/>
-    <xacro:fixture_box name="${prefix}gate_post_r" x0="${x-0.03}" x1="${x+0.03}" y0="-0.33" y1="-0.27"
-                       z0="0" z1="1.60" material="frame_grey"/>
-    <xacro:fixture_box name="${prefix}gate_beam" x0="${x-0.03}" x1="${x+0.03}" y0="-0.33" y1="0.33"
-                       z0="1.60" z1="1.66" material="frame_grey"/>
+    <xacro:fixture_mesh name="${prefix}gate_looks" mesh="gate_frame" x="${x}" y="${line_y}" z="0" material="frame_grey"/>
+    <xacro:hidden_box name="${prefix}gate_post_l" x0="${x-0.03}" x1="${x+0.03}" y0="0.27" y1="0.33"
+                       z0="0" z1="1.60"/>
+    <xacro:hidden_box name="${prefix}gate_post_r" x0="${x-0.03}" x1="${x+0.03}" y0="-0.33" y1="-0.27"
+                       z0="0" z1="1.60"/>
+    <xacro:hidden_box name="${prefix}gate_beam" x0="${x-0.03}" x1="${x+0.03}" y0="-0.33" y1="0.33"
+                       z0="1.60" z1="1.66"/>
     <xacro:fixture_box name="${prefix}gate_ranger3" x0="${x-0.03}" x1="${x+0.03}" y0="-0.05" y1="0.05"
                        z0="1.51" z1="1.60" material="frame_grey"/>
   </xacro:macro>
@@ -165,20 +169,23 @@
          swings the arm behind the robot between the infeed and the end-plate nest (at y -0.75 they
          sat inside that swing and Pilz PTP could not get past them, 26 Nov). +y posts at +0.35,
          outside its swept envelope there (y <= +0.17) by >= 0.10 m (A). -->
-    <xacro:fixture_box name="s1_cam_beam_infeed" x0="${cam_in_x-0.02}" x1="${cam_in_x+0.02}" y0="${line_y-1.37}" y1="${line_y+0.37}"
-                       z0="1.688" z1="1.728" material="frame_grey"/>
-    <xacro:fixture_box name="s1_cam_beam_stack" x0="${s1_datum_x-0.02}" x1="${s1_datum_x+0.02}" y0="${line_y-1.37}" y1="${line_y+0.37}"
-                       z0="1.688" z1="1.728" material="frame_grey"/>
-    <xacro:fixture_box name="s1_cam_post_1" x0="${cam_in_x-0.02}" x1="${cam_in_x+0.02}" y0="${line_y-1.37}" y1="${line_y-1.33}"
-                       z0="0" z1="1.688" material="frame_grey"/>
-    <xacro:fixture_box name="s1_cam_post_2" x0="${cam_in_x-0.02}" x1="${cam_in_x+0.02}" y0="${line_y+0.33}" y1="${line_y+0.37}"
-                       z0="0" z1="1.688" material="frame_grey"/>
-    <xacro:fixture_box name="s1_cam_post_3" x0="${s1_datum_x-0.02}" x1="${s1_datum_x+0.02}" y0="${line_y-1.37}" y1="${line_y-1.33}"
-                       z0="0" z1="1.688" material="frame_grey"/>
-    <xacro:fixture_box name="s1_cam_post_4" x0="${s1_datum_x-0.02}" x1="${s1_datum_x+0.02}" y0="${line_y+0.33}" y1="${line_y+0.37}"
-                       z0="0" z1="1.688" material="frame_grey"/>
-    <xacro:fixture_box name="s1_pedestal" x0="${s1_datum_x-0.13}" x1="${s1_datum_x+0.13}"
-                       y0="${line_y-s1_base_d-0.13}" y1="${line_y-s1_base_d+0.13}" z0="0" z1="${s1_base_h}" material="frame_grey"/>
+    <xacro:fixture_mesh name="s1_cam_infeed_looks" mesh="camera_frame" x="${cam_in_x}" y="${line_y}" z="0" material="frame_grey"/>
+    <xacro:fixture_mesh name="s1_cam_stack_looks" mesh="camera_frame" x="${s1_datum_x}" y="${line_y}" z="0" material="frame_grey"/>
+    <xacro:hidden_box name="s1_cam_beam_infeed" x0="${cam_in_x-0.02}" x1="${cam_in_x+0.02}" y0="${line_y-1.37}" y1="${line_y+0.37}"
+                       z0="1.688" z1="1.728"/>
+    <xacro:hidden_box name="s1_cam_beam_stack" x0="${s1_datum_x-0.02}" x1="${s1_datum_x+0.02}" y0="${line_y-1.37}" y1="${line_y+0.37}"
+                       z0="1.688" z1="1.728"/>
+    <xacro:hidden_box name="s1_cam_post_1" x0="${cam_in_x-0.02}" x1="${cam_in_x+0.02}" y0="${line_y-1.37}" y1="${line_y-1.33}"
+                       z0="0" z1="1.688"/>
+    <xacro:hidden_box name="s1_cam_post_2" x0="${cam_in_x-0.02}" x1="${cam_in_x+0.02}" y0="${line_y+0.33}" y1="${line_y+0.37}"
+                       z0="0" z1="1.688"/>
+    <xacro:hidden_box name="s1_cam_post_3" x0="${s1_datum_x-0.02}" x1="${s1_datum_x+0.02}" y0="${line_y-1.37}" y1="${line_y-1.33}"
+                       z0="0" z1="1.688"/>
+    <xacro:hidden_box name="s1_cam_post_4" x0="${s1_datum_x-0.02}" x1="${s1_datum_x+0.02}" y0="${line_y+0.33}" y1="${line_y+0.37}"
+                       z0="0" z1="1.688"/>
+    <xacro:fixture_mesh name="s1_pedestal_looks" mesh="pedestal_s1" x="${s1_datum_x}" y="${line_y-s1_base_d}" z="0" material="frame_grey"/>
+    <xacro:hidden_box name="s1_pedestal" x0="${s1_datum_x-0.13}" x1="${s1_datum_x+0.13}"
+                       y0="${line_y-s1_base_d-0.13}" y1="${line_y-s1_base_d+0.13}" z0="0" z1="${s1_base_h}"/>
     <xacro:cell_ring x="${cam_in_x}" y="${cam_in_y - ring_r}"/>
     <xacro:magazine name="s1_mag_end_plate" datum_x="${s1_datum_x}" d="${s1_base_d}" p="${mag_end_plate}" part="${[0.01025, 0.148, 0.101]}"/>
   </xacro:macro>
@@ -212,11 +219,12 @@
     <xacro:enclosure_end_wall name="s1b_wall_up"   x="${s1b_wall_up_x}"   y_lo="${line_y-s1b_wall_y}" y_hi="${line_y+s1b_wall_y}" roof="${s1b_roof_z}"/>
     <xacro:enclosure_end_wall name="s1b_wall_down" x="${s1b_wall_down_x}" y_lo="${line_y-s1b_wall_y}" y_hi="${line_y+s1b_wall_y}" roof="${s1b_roof_z}"/>
     <xacro:fixture_box name="s1b_wall_side_lo" x0="${s1b_wall_up_x}" x1="${s1b_wall_down_x}" y0="${line_y-s1b_wall_y-0.025}" y1="${line_y-s1b_wall_y+0.025}"
-                       z0="0" z1="${s1b_roof_z}" material="laser_wall"/>
+                       z0="0" z1="${s1b_roof_z}" material="laser_wall" panel="0.006"/>
     <xacro:fixture_box name="s1b_wall_side_hi" x0="${s1b_wall_up_x}" x1="${s1b_wall_down_x}" y0="${line_y+s1b_wall_y-0.025}" y1="${line_y+s1b_wall_y+0.025}"
-                       z0="0" z1="${s1b_roof_z}" material="laser_wall"/>
+                       z0="0" z1="${s1b_roof_z}" material="laser_wall" panel="0.006"/>
     <xacro:fixture_box name="s1b_roof" x0="${s1b_wall_up_x-0.025}" x1="${s1b_wall_down_x+0.025}" y0="${line_y-s1b_wall_y-0.025}" y1="${line_y+s1b_wall_y+0.025}"
-                       z0="${s1b_roof_z}" z1="${s1b_roof_z+0.05}" material="laser_wall"/>
+                       z0="${s1b_roof_z}" z1="${s1b_roof_z+0.05}" material="laser_wall" panel="0.006"/>
+    <xacro:fixture_mesh name="s1b_enclosure_looks" mesh="s1b_enclosure_frame" x="${s1b_datum_x}" y="${line_y}" z="0" material="frame_grey"/>
     <!-- outside: the shelves the side plates are loaded on (looks: the channel meshes), and the fence to S1's robot -->
     <xacro:hidden_box name="s1b_shelf_lo" x0="${s1b_channel_x0-0.020}" x1="${s1b_channel_x1+0.020}" y0="${line_y-s1b_shelf_y}" y1="${line_y-s1b_wall_y-0.025}"
                       z0="0" z1="${pallet_top_z+0.151}"/>
@@ -240,26 +248,29 @@
 
   <!-- S4a: GP4 pedestal, carrier magazine -->
   <xacro:macro name="s4a_fixtures">
-    <xacro:fixture_box name="s4a_pedestal" x0="${s4a_datum_x-0.11}" x1="${s4a_datum_x+0.11}"
-                       y0="${line_y-s4a_base_d-0.11}" y1="${line_y-s4a_base_d+0.11}" z0="0" z1="${s4a_base_h}" material="frame_grey"/>
+    <xacro:fixture_mesh name="s4a_pedestal_looks" mesh="pedestal_gp4" x="${s4a_datum_x}" y="${line_y-s4a_base_d}" z="0" material="frame_grey"/>
+    <xacro:hidden_box name="s4a_pedestal" x0="${s4a_datum_x-0.11}" x1="${s4a_datum_x+0.11}"
+                       y0="${line_y-s4a_base_d-0.11}" y1="${line_y-s4a_base_d+0.11}" z0="0" z1="${s4a_base_h}"/>
     <xacro:magazine name="s4a_mag_carrier" datum_x="${s4a_datum_x}" d="${s4a_base_d}" p="${mag_carrier}" part="${[0.333, 0.146, 0.007]}"/>
   </xacro:macro>
 
   <!-- S4b laser enclosure: end walls with a pallet opening (|y| <= 0.17, z 0.70-1.10: belt,
        pallet, module 108 mm, 50 mm lift, margin), side walls, roof. 0.05 m walls. -->
   <xacro:macro name="s4b_fixtures">
-    <!-- GP25 pedestal (0.5 x 0.5 m, A) -->
-    <xacro:fixture_box name="s4b_pedestal" x0="${s4b_datum_x-0.25}" x1="${s4b_datum_x+0.25}"
-                       y0="${line_y-s4b_base_d-0.25}" y1="${line_y-s4b_base_d+0.25}" z0="0" z1="${s4b_base_h}" material="frame_grey"/>
+    <!-- the GP25's base plate (0.5 x 0.5 x 0.05 m, A) -->
+    <xacro:fixture_mesh name="s4b_pedestal_looks" mesh="pedestal_gp25" x="${s4b_datum_x}" y="${line_y-s4b_base_d}" z="0" material="frame_grey"/>
+    <xacro:hidden_box name="s4b_pedestal" x0="${s4b_datum_x-0.25}" x1="${s4b_datum_x+0.25}"
+                       y0="${line_y-s4b_base_d-0.25}" y1="${line_y-s4b_base_d+0.25}" z0="0" z1="${s4b_base_h}"/>
     <xacro:enclosure_end_wall name="s4b_wall_up" x="${s4b_wall_up_x}" y_lo="${s4b_wall_y_lo}" y_hi="${s4b_wall_y_hi}" roof="${s4b_roof_z}"/>
     <xacro:enclosure_end_wall name="s4b_wall_down" x="${s4b_wall_down_x}" y_lo="${s4b_wall_y_lo}" y_hi="${s4b_wall_y_hi}" roof="${s4b_roof_z}"/>
     <xacro:fixture_box name="s4b_wall_side_lo" x0="${s4b_wall_up_x}" x1="${s4b_wall_down_x}"
-                       y0="${s4b_wall_y_lo - 0.025}" y1="${s4b_wall_y_lo + 0.025}" z0="0" z1="${s4b_roof_z}" material="laser_wall"/>
+                       y0="${s4b_wall_y_lo - 0.025}" y1="${s4b_wall_y_lo + 0.025}" z0="0" z1="${s4b_roof_z}" material="laser_wall" panel="0.006"/>
     <xacro:fixture_box name="s4b_wall_side_hi" x0="${s4b_wall_up_x}" x1="${s4b_wall_down_x}"
-                       y0="${s4b_wall_y_hi - 0.025}" y1="${s4b_wall_y_hi + 0.025}" z0="0" z1="${s4b_roof_z}" material="laser_wall"/>
+                       y0="${s4b_wall_y_hi - 0.025}" y1="${s4b_wall_y_hi + 0.025}" z0="0" z1="${s4b_roof_z}" material="laser_wall" panel="0.006"/>
     <xacro:fixture_box name="s4b_roof" x0="${s4b_wall_up_x - 0.025}" x1="${s4b_wall_down_x + 0.025}"
                        y0="${s4b_wall_y_lo - 0.025}" y1="${s4b_wall_y_hi + 0.025}"
-                       z0="${s4b_roof_z}" z1="${s4b_roof_z + 0.05}" material="laser_wall"/>
+                       z0="${s4b_roof_z}" z1="${s4b_roof_z + 0.05}" material="laser_wall" panel="0.006"/>
+    <xacro:fixture_mesh name="s4b_enclosure_looks" mesh="s4b_enclosure_frame" x="${s4b_datum_x}" y="${line_y}" z="0" material="frame_grey"/>
     <xacro:s4b_press/>
   </xacro:macro>
 
@@ -281,8 +292,9 @@
 
   <!-- S5: GP4 pedestal, CMC and cover magazines -->
   <xacro:macro name="s5_fixtures">
-    <xacro:fixture_box name="s5_pedestal" x0="${s5_datum_x-0.11}" x1="${s5_datum_x+0.11}"
-                       y0="${line_y-s5_base_d-0.11}" y1="${line_y-s5_base_d+0.11}" z0="0" z1="${s5_base_h}" material="frame_grey"/>
+    <xacro:fixture_mesh name="s5_pedestal_looks" mesh="pedestal_gp4" x="${s5_datum_x}" y="${line_y-s5_base_d}" z="0" material="frame_grey"/>
+    <xacro:hidden_box name="s5_pedestal" x0="${s5_datum_x-0.11}" x1="${s5_datum_x+0.11}"
+                       y0="${line_y-s5_base_d-0.11}" y1="${line_y-s5_base_d+0.11}" z0="0" z1="${s5_base_h}"/>
     <xacro:magazine name="s5_mag_cmc"   datum_x="${s5_datum_x}" d="${s5_base_d}" p="${mag_cmc}"   part="${[0.250, 0.050, 0.0032]}"/>
     <xacro:magazine name="s5_mag_cover" datum_x="${s5_datum_x}" d="${s5_base_d}" p="${mag_cover}" part="${[0.355, 0.151, 0.002]}"/>
   </xacro:macro>
@@ -290,35 +302,38 @@
   <xacro:macro name="inspector_frame" params="tag x">
     <xacro:property name="ylo" value="${line_y - 1.80}"/>
     <xacro:property name="yhi" value="${line_y + 1.32}"/>
-    <xacro:fixture_box name="${tag}_post_lo" x0="${x-0.05}" x1="${x+0.05}" y0="${ylo-0.05}" y1="${ylo+0.05}"
-                       z0="0" z1="2.45" material="frame_grey"/>
-    <xacro:fixture_box name="${tag}_post_hi" x0="${x-0.05}" x1="${x+0.05}" y0="${yhi-0.05}" y1="${yhi+0.05}"
-                       z0="0" z1="2.45" material="frame_grey"/>
-    <xacro:fixture_box name="${tag}_beam" x0="${x-0.05}" x1="${x+0.05}" y0="${ylo-0.05}" y1="${yhi+0.05}"
-                       z0="2.45" z1="2.55" material="frame_grey"/>
-    <xacro:fixture_box name="${tag}_drop" x0="${x+s3_base_bx-0.10}" x1="${x+s3_base_bx+0.10}"
+    <xacro:fixture_mesh name="${tag}_frame_looks" mesh="portal_frame" x="${x}" y="${line_y}" z="0" material="frame_grey"/>
+    <xacro:hidden_box name="${tag}_post_lo" x0="${x-0.05}" x1="${x+0.05}" y0="${ylo-0.05}" y1="${ylo+0.05}"
+                       z0="0" z1="2.45"/>
+    <xacro:hidden_box name="${tag}_post_hi" x0="${x-0.05}" x1="${x+0.05}" y0="${yhi-0.05}" y1="${yhi+0.05}"
+                       z0="0" z1="2.45"/>
+    <xacro:hidden_box name="${tag}_beam" x0="${x-0.05}" x1="${x+0.05}" y0="${ylo-0.05}" y1="${yhi+0.05}"
+                       z0="2.45" z1="2.55"/>
+    <xacro:hidden_box name="${tag}_drop" x0="${x+s3_base_bx-0.10}" x1="${x+s3_base_bx+0.10}"
                        y0="${line_y-s3_base_d-0.10}" y1="${line_y-s3_base_d+0.10}"
-                       z0="${pallet_top_z+s3_base_bz}" z1="2.45" material="frame_grey"/>
+                       z0="${pallet_top_z+s3_base_bz}" z1="2.45"/>
   </xacro:macro>
 
   <xacro:macro name="enclosure_end_wall" params="name x y_lo y_hi roof">
     <xacro:property name="t" value="0.025"/>
     <xacro:fixture_box name="${name}_lo" x0="${x-t}" x1="${x+t}" y0="${y_lo-t}" y1="${line_y-0.17}"
-                       z0="0" z1="${roof}" material="laser_wall"/>
+                       z0="0" z1="${roof}" material="laser_wall" panel="0.006"/>
     <xacro:fixture_box name="${name}_hi" x0="${x-t}" x1="${x+t}" y0="${line_y+0.17}" y1="${y_hi+t}"
-                       z0="0" z1="${roof}" material="laser_wall"/>
+                       z0="0" z1="${roof}" material="laser_wall" panel="0.006"/>
     <xacro:fixture_box name="${name}_top" x0="${x-t}" x1="${x+t}" y0="${line_y-0.17}" y1="${line_y+0.17}"
-                       z0="1.10" z1="${roof}" material="laser_wall"/>
+                       z0="1.10" z1="${roof}" material="laser_wall" panel="0.006"/>
     <xacro:fixture_box name="${name}_bottom" x0="${x-t}" x1="${x+t}" y0="${line_y-0.17}" y1="${line_y+0.17}"
-                       z0="0" z1="0.70" material="laser_wall"/>
+                       z0="0" z1="0.70" material="laser_wall" panel="0.006"/>
   </xacro:macro>
 
   <xacro:macro name="magazine" params="name datum_x d p part">
     <xacro:property name="cx" value="${datum_x + p[0]}"/>
     <xacro:property name="cy" value="${line_y - d + p[1]}"/>
-    <xacro:fixture_box name="${name}" x0="${cx - part[0]/2 - 0.02}" x1="${cx + part[0]/2 + 0.02}"
+    <!-- mesh: line_cad.py mag_<part>; the link's name is <station>_mag_<part> -->
+    <xacro:fixture_mesh name="${name}_looks" mesh="${name[name.index('mag_'):]}" x="${cx}" y="${cy}" z="0" material="magazine_blue"/>
+    <xacro:hidden_box name="${name}" x0="${cx - part[0]/2 - 0.02}" x1="${cx + part[0]/2 + 0.02}"
                        y0="${cy - part[1]/2 - 0.02}" y1="${cy + part[1]/2 + 0.02}"
-                       z0="0" z1="${pallet_top_z + p[2] - part[2]}" material="magazine_blue"/>
+                       z0="0" z1="${pallet_top_z + p[2] - part[2]}"/>
   </xacro:macro>
 
 </robot>

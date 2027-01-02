@@ -670,9 +670,11 @@ ros2 run motobat_coordination line_cycle.py --pallets 2 --out data/line/cycle.js
 # Layout: is every station far enough from the next? (3.0; light, no ROS graph needed)
 xacro src/motobat_description/urdf/motobat_line.urdf.xacro -o /tmp/line.urdf
 /usr/bin/python3 src/motobat_description/scripts/layout_check.py --verify /tmp/line.urdf   # no link in a fixture
-#   it flies S3's old 2.5 plan, so it reports s3b_/s3c_ against their gate_post_l. The plan in use is
-#   clear of them: see executed_envelopes.py below
-/usr/bin/python3 src/motobat_description/scripts/layout_check.py --plot data/layout/line_layout.png
+#   and every drawn shape stays inside its collision boxes (~40 s)
+/usr/bin/python3 src/motobat_description/scripts/layout_check.py --stops /tmp/line.urdf --plot data/layout/line_layout.png   # ~1 min
+#   every neighbour >= 0.10 m apart, the two laser cells and all three gates included
+~/motobat/venv/bin/python analysis/scanner_head.py           # the GP25's laser head, measured from Yaskawa's drawings
+~/motobat/venv/bin/python tools/line_cad.py                  # redraw the line's own parts (STEP + STL); name one to redraw only that
 # ...and on what the arms really did: record the line while line_cycle runs (Terminal 3,
 # stop it with Ctrl-C after line_cycle ends; it saves on Ctrl-C or SIGTERM), then sweep:
 ros2 run motobat_coordination record_joint_states.py --out data/layout/executed.npz

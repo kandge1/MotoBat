@@ -6,51 +6,46 @@
   marked S): change both together.
 
     ${prefix}gripper / ${prefix}tcp   GP7 cell gripper (fingers along tool y), GP4 vacuum gripper
-    ${prefix}scanner / ${prefix}focus MOTOPAC-RL2D scanner head on the GP25; focus = the
-                                      scanner's 329.5 mm work distance (S, Yaskawa catalogue)
-                                      below its exit window, which sits 0.25 m from tool0 (A:
-                                      the head's length is not published). Mass 15.8 kg head
-                                      + 2.5 kg air knife (S) on a 25 kg arm.
-  TCP z points out of the tool, like tool0's.
+    ${prefix}scanner / ${prefix}focus MOTOPAC-RL2D scanner head on the GP25; focus = the scanner's
+                                      329.5 mm work distance (S, Yaskawa manual) below its protective
+                                      glass. The head hangs beside the flange, beam at 45 deg to it
+                                      (see the macro). 15.8 kg head + 2.5 kg air knife (S) on a 25 kg arm.
+  TCP z points out of the tool, like tool0's (the scanner's: down the beam).
 -->
 <robot xmlns:xacro="http://ros.org/wiki/xacro">
 
-  <xacro:macro name="box_tool" params="prefix body tcp_name size_x size_y size_z tcp_z mass">
-    <link name="${prefix}${body}">
-      <visual>
-        <origin xyz="0 0 ${size_z/2}"/>
-        <geometry><box size="${size_x} ${size_y} ${size_z}"/></geometry>
-        <material name="tool_grey"><color rgba="0.35 0.35 0.38 1"/></material>
-      </visual>
-      <collision>
-        <origin xyz="0 0 ${size_z/2}"/>
-        <geometry><box size="${size_x} ${size_y} ${size_z}"/></geometry>
-      </collision>
-      <inertial>
-        <origin xyz="0 0 ${size_z/2}"/>
-        <mass value="${mass}"/>
-        <inertia ixx="${mass*(size_y*size_y+size_z*size_z)/12}" iyy="${mass*(size_x*size_x+size_z*size_z)/12}"
-                 izz="${mass*(size_x*size_x+size_y*size_y)/12}" ixy="0" ixz="0" iyz="0"/>
-      </inertial>
-    </link>
-    <joint name="${prefix}tool0-${body}" type="fixed">
-      <parent link="${prefix}tool0"/>
-      <child link="${prefix}${body}"/>
-    </joint>
-    <link name="${prefix}${tcp_name}"/>
-    <joint name="${prefix}${body}-${tcp_name}" type="fixed">
-      <parent link="${prefix}${body}"/>
-      <child link="${prefix}${tcp_name}"/>
-      <origin xyz="0 0 ${tcp_z}"/>
-    </joint>
-  </xacro:macro>
-
   <!-- GP7: two-finger cell gripper, clamps the cell's 26.5 x 91 ends from above. TCP 150 mm.
        24 mm thick (tool x = along the line when placing): it must fit between the neighbours'
-       tops, which sit at the same height on a 28.0 mm pitch with 1.5 mm pads between. -->
+       tops, which sit at the same height on a 28.0 mm pitch with 1.5 mm pads between.
+       The TCP is the top of the part. 1 Jan 2027: the two fingers reach 30 mm further, down the part's ends
+       (148 mm apart, cells and end plates alike); until then the box ended at the part's top and held nothing.
+       Their boxes cover them open and closed. Shape: tools/line_cad.py cell_gripper. -->
   <xacro:macro name="gp7_cell_gripper" params="prefix">
-    <xacro:box_tool prefix="${prefix}" body="gripper" tcp_name="tcp"
-                    size_x="0.024" size_y="0.20" size_z="0.15" tcp_z="0.15" mass="2.0"/>
+    <link name="${prefix}gripper">
+      <visual>
+        <geometry><mesh filename="package://motobat_description/meshes/line/cell_gripper.stl" scale="0.001 0.001 0.001"/></geometry>
+        <material name="tool_grey"><color rgba="0.35 0.35 0.38 1"/></material>
+      </visual>
+      <xacro:tool_collision x0="-0.012" x1="0.012" y0="-0.100" y1="0.100" z0="0" z1="0.150"/>
+      <xacro:tool_collision x0="-0.012" x1="0.012" y0="0.075" y1="0.090" z0="0.150" z1="0.180"/>
+      <xacro:tool_collision x0="-0.012" x1="0.012" y0="-0.090" y1="-0.075" z0="0.150" z1="0.180"/>
+      <inertial>
+        <origin xyz="0 0 0.075"/>
+        <mass value="2.0"/>
+        <inertia ixx="${2.0*(0.20*0.20+0.15*0.15)/12}" iyy="${2.0*(0.024*0.024+0.15*0.15)/12}"
+                 izz="${2.0*(0.024*0.024+0.20*0.20)/12}" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+    <joint name="${prefix}tool0-gripper" type="fixed">
+      <parent link="${prefix}tool0"/>
+      <child link="${prefix}gripper"/>
+    </joint>
+    <link name="${prefix}tcp"/>
+    <joint name="${prefix}gripper-tcp" type="fixed">
+      <parent link="${prefix}gripper"/>
+      <child link="${prefix}tcp"/>
+      <origin xyz="0 0 0.15"/>
+    </joint>
   </xacro:macro>
 
   <!-- GP4: vacuum gripper for the carrier, CMC and cover (largest 355 x 151 mm). TCP 100 mm, the
@@ -103,10 +98,55 @@
     <xacro:tool_collision x0="${min(s*0.188, s*0.202)}" x1="${max(s*0.188, s*0.202)}" y0="-0.081" y1="-0.076" z0="0.078" z1="0.090"/>
   </xacro:macro>
 
-  <!-- GP25: MOTOPAC-RL2D remote laser scanner head. -->
+  <!-- GP25: MOTOPAC-RL2D remote laser scanner head, as Yaskawa mounts it (1 Jan 2027). Measured from the drawings in
+       its manual, +-5 mm (analysis/scanner_head.py): the head hangs beside the flange on a bracket, its beam 45 deg
+       from the flange axis and 53 mm off its middle plane, where we had a box straight out of the flange. Focus =
+       329.5 mm (S) below the protective glass. Boxes as in layout_check.py ASSUMED (scanner_beam, scanner_flange):
+       change both together. Looks: tools/line_cad.py s4b_scanner. Mass 15.8 kg + 2.5 kg air knife (S); its centre from
+       the parts' middles, the bracket taken as 1.5 kg (A). Hoses and the fibre above its plug have no box. -->
   <xacro:macro name="gp25_scanner_head" params="prefix">
-    <xacro:box_tool prefix="${prefix}" body="scanner" tcp_name="focus"
-                    size_x="0.20" size_y="0.25" size_z="0.25" tcp_z="${0.25 + 0.3295}" mass="18.3"/>
+    <xacro:property name="k" value="${sqrt(0.5)}"/>
+    <xacro:property name="tcp" value="${[-0.275, 0.053, 0.493]}"/>
+    <xacro:property name="work" value="0.3295"/>
+    <link name="${prefix}scanner">
+      <visual>
+        <geometry><mesh filename="package://motobat_description/meshes/line/s4b_scanner.stl" scale="0.001 0.001 0.001"/></geometry>
+        <material name="tool_grey"><color rgba="0.35 0.35 0.38 1"/></material>
+      </visual>
+      <xacro:beam_box x0="-0.060" x1="0.118" y0="-0.168" y1="0.055" z0="-0.296" z1="0"/>            <!-- housing -->
+      <xacro:beam_box x0="-0.078" x1="-0.050" y0="-0.135" y1="0.020" z0="-0.250" z1="-0.060"/>      <!-- ribs to the bracket -->
+      <xacro:beam_box x0="-0.050" x1="0.090" y0="-0.165" y1="-0.030" z0="-0.380" z1="-0.296"/>      <!-- cable plugs -->
+      <xacro:beam_box x0="0.017" x1="0.087" y0="-0.097" y1="-0.027" z0="-0.475" z1="-0.380"/>       <!-- fibre plug -->
+      <xacro:beam_box x0="-0.055" x1="0.060" y0="0.050" y1="0.085" z0="-0.277" z1="-0.190"/>        <!-- cooling water -->
+      <xacro:beam_box x0="-0.095" x1="-0.048" y0="0.028" y1="0.082" z0="-0.270" z1="-0.060"/>       <!-- cable harness -->
+      <xacro:beam_box x0="-0.048" x1="0.082" y0="-0.093" y1="0.055" z0="0" z1="0.175"/>             <!-- air knife -->
+      <xacro:beam_box x0="-0.025" x1="0.030" y0="-0.105" y1="-0.055" z0="0.125" z1="0.225"/>        <!-- its air tap -->
+      <xacro:tool_collision x0="-0.050" x1="0.045" y0="-0.078" y1="0.078" z0="0" z1="0.125"/>       <!-- bracket -->
+      <inertial>
+        <origin xyz="0.061 0.003 0.178"/>
+        <mass value="18.3"/>
+        <inertia ixx="0.24" iyy="0.25" izz="0.24" ixy="0" ixz="0" iyz="0"/>
+      </inertial>
+    </link>
+    <joint name="${prefix}tool0-scanner" type="fixed">
+      <parent link="${prefix}tool0"/>
+      <child link="${prefix}scanner"/>
+    </joint>
+    <link name="${prefix}focus"/>
+    <joint name="${prefix}scanner-focus" type="fixed">
+      <parent link="${prefix}scanner"/>
+      <child link="${prefix}focus"/>
+      <origin xyz="${tcp[0]} ${tcp[1]} ${tcp[2]}" rpy="0 ${-pi/4} 0"/>
+    </joint>
+  </xacro:macro>
+  <!-- a box in the beam's frame: z down the beam, x away from the robot, origin = middle of the protective glass -->
+  <xacro:macro name="beam_box" params="x0 x1 y0 y1 z0 z1">
+    <xacro:property name="bx" value="${(x0+x1)/2}"/>
+    <xacro:property name="bz" value="${(z0+z1)/2 - work}"/>
+    <collision>
+      <origin xyz="${tcp[0] + k*(bx-bz)} ${tcp[1] + (y0+y1)/2} ${tcp[2] + k*(bx+bz)}" rpy="0 ${-pi/4} 0"/>
+      <geometry><box size="${x1-x0} ${y1-y0} ${z1-z0}"/></geometry>
+    </collision>
   </xacro:macro>
 
 </robot>

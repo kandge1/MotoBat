@@ -137,8 +137,8 @@ def sweep(arm, states, mount_xyz, mount_rpy, tool_boxes=(), tool_frame=np.eye(4)
     macro = VENDOR / D.ARMS[arm][0]
     urdf = D.Urdf(macro)
     meshes = link_meshes(macro)
-    tool = [box_corners(np.array(b['xyz']), b['size']) @ tool_frame[:3, :3].T + tool_frame[:3, 3]
-            for b in tool_boxes]
+    tool = [(box_corners(np.zeros(3), b['size']) @ np.asarray(b.get('R', np.eye(3))).T + np.array(b['xyz'])) @ tool_frame[:3, :3].T + tool_frame[:3, 3]
+            for b in tool_boxes]                               # R: a box turned in the tool's frame
     Rm, pm = D.rpy(*mount_rpy), np.asarray(mount_xyz, float)
     lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
     per = {}
