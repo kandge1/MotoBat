@@ -58,5 +58,5 @@ The laser head is Yaskawa's MOTOPAC-RL2D, shaped after the drawings in its manua
 
 ## Also open (no models needed)
 
-- S3: show the laser line of the LJ-X during each sweep, like the beam at S4b.
+- The three line-scan gates: show their laser line on a passing pallet, as the S3 arms do since 1 Jan 2027.
 - A two-minute recording of `station.py line --pallets 2` for the write-up.

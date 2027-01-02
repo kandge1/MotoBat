@@ -33,7 +33,11 @@ acceptance-check code, so a cycle time here is the same motion the checks measur
             cell's model (its overhead frame and the conveyor, new in inspector_config) on start.
             S3a: pre_busbar, S3b: pre_weld, S3c: post_weld. S3b then sends what it measured of the
             busbars to S4b (/line/defect_report, 1 Jan 2027). No scan runs in the line, so the numbers are
-            a simulated module's plus S3b's real measured accuracy (weld_aim.simulated)
+            a simulated module's plus S3b's real measured accuracy (weld_aim.simulated).
+            For RViz (/line/process, 1 Jan 2027; only while somebody watches) the laser's sheet of light, its line on the
+            module and the surface it has passed over are drawn (scan_light.py), and at S3a the camera's light. The
+            controller's feedback says where in the flight the arm is, so the light also follows a slowed arm. On the line
+            the scanned surface rides on with the pallet for RIDE_S. A picture of a clean module, not a scan
   s4a       GP4: busbar carrier (gp4_check's parts, layout 'gp4a')
   s4b       GP25: 24 weld holds with 0.25 s of scanning each (welder_check.run_welds). For
             RViz (/line/process, 3 Dec) each hold draws the beam from the scanner window to the focus,
@@ -55,6 +59,7 @@ same boxes the checks use) and leaves with the pallet. Times: motion_s from the 
 trajectories (machine time, accelerations A); process_s for capture or scanning; wall_s includes
 planning. The moving parts of the presses and the cell buffer are markers on /line/tools (latched). Not modelled: gripper close/open and vacuum times (A: 0), as in 3.1-3.3b.
 """
+import argparse
 import json
 import math
 import os
@@ -78,10 +83,13 @@ from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallb
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from rclpy.wait_for_message import wait_for_message
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Int32, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 from geometry_msgs.msg import Point
+from std_msgs.msg import ColorRGBA
+from urdf_parser_py.urdf import URDF
 from visualization_msgs.msg import Marker, MarkerArray
 
 from motobat_interfaces.action import StationJob
@@ -99,6 +107,9 @@ import line_demo as LD  # noqa: E402
 import laser_interlock as LI  # noqa: E402
 import stack_press as SP  # noqa: E402
 import weld_aim as A  # noqa: E402
+import scan_light as SL  # noqa: E402
+import line_scene as LS  # noqa: E402
+from line_check import fk  # noqa: E402
 from cell_buffer import STEP, CellBuffer  # noqa: E402
 
 ROOT = Path(os.environ.get('MOTOBAT_ROOT', HERE.parents[2]))
@@ -117,6 +128,9 @@ STILL_RAD = 2e-5                                  # rad: joints that move less t
 WELD_ZONE = (0.160, 0.064, 0.005, math.radians(1.0))    # m, m, m, rad: focus within this of the welds' middle, tool pointing down (A)
 RING_R = 0.174                                    # m, line_layout.xacro ring_r
 S3_STAGE = {'s3a': 'pre_busbar', 's3b': 'pre_weld', 's3c': 'post_weld'}
+LIGHT_S, RIDE_S = 0.010, 6.0                      # s: a laser line is drawn every 10 ms of a sweep (2 mm at 200 mm/s); the scanned surface rides on with the pallet
+FLASH_S = 0.5                                     # s the camera's light is shown; the real exposure is 0.1 s, too short to see
+ZIVID_TAN = math.tan(math.radians(52.84 / 2)), math.tan(math.radians(45.14 / 2))      # Zivid 2+ M60 field of view (S)
 
 
 def joints(st):
@@ -162,7 +176,7 @@ class Permitted:
 
 
 class Station(Node):
-    def __init__(self, st, aimed=True):
+    def __init__(self, st, aimed=True, module=None):
         super().__init__(f'{st}_station_server', namespace=st)
         self.st, self.aimed = st, aimed
         self.lock = threading.Lock()
@@ -177,6 +191,7 @@ class Station(Node):
             self.views = {v['id']: v for v in res['views']}
             self.mv.apply(world=P.pallet_pins(self.stop_x(), self.top))      # the pallet's pins, for the preflight check
             self.preflight()
+            self.light_setup(module or ROOT / 'data/stations/module_clean')
             if st == 's3b':
                 self.report_pub = self.create_publisher(DefectReport, '/line/defect_report', 10)
         elif st == 's1b':
@@ -639,25 +654,136 @@ class Station(Node):
         self.preflight_result = (len(pts), bad)
         self.get_logger().info(f'{self.st} {S3_STAGE[self.st]} flight: {len(pts)} points, {bad} in collision with the cell model')
 
-    def fly(self):
+    def fly(self, module_id):
         start = self.mv.joints()
         pts, wins = self.trajectory(start)
+        self.light_start(module_id, wins)
         goal = FollowJointTrajectory.Goal(trajectory=JointTrajectory(joint_names=joints(self.st)))
         for q, t in pts:
             goal.trajectory.points.append(JointTrajectoryPoint(
                 positions=[float(v) for v in q], time_from_start=Duration(sec=int(t), nanosec=int((t - int(t)) * 1e9))))
         self.arm.wait_for_server()
-        fut = self.arm.send_goal_async(goal)
+        fut = self.arm.send_goal_async(goal, feedback_callback=self.light)
         rclpy.spin_until_future_complete(self.mv, fut)
         h = fut.result()
         if not h.accepted:
             return False, 0.0, 0.0, 'trajectory rejected'
         rf = h.get_result_async()
         rclpy.spin_until_future_complete(self.mv, rf)
+        self.light_end()
         code = rf.result().result.error_code
         capture = sum(b - a for a, b, _ in wins)
         total = pts[-1][1]
         return code == 0, total - capture, capture, f'{len(self.plan["order"])} views, {len(pts)} points, error code {code}'
+
+    # -- S3's light, drawn: the laser line on the module, and the surface it has passed over (scan_light.py) ----------
+    def light_setup(self, module):
+        """The module's surface at this stage, and the scanner's pose every LIGHT_S of every capture."""
+        self.proc = self.create_publisher(MarkerArray, '/line/process', 50)
+        folder, parts = LS.STAGE_PARTS[LS.STATIONS[self.st][2]]
+        files = [Path(module) / 'vis' / folder / f'{p}.stl' for p in parts]
+        tris = [SL.read_stl(f) / 1e3 for f in files if f.exists()] or [SL.box(LS.MODULE, (0, 0, LS.MODULE[2] / 2))]
+        self.surface = np.vstack(tris + [SL.box(LS.PALLET, (0, 0, -LS.PALLET[2] / 2))])        # m, from the pallet top's middle
+        ok, msg = wait_for_message(String, self.mv, f'/{self.st}/robot_description', time_to_wait=30.0,
+                                   qos_profile=QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        robot, self.poses = URDF.from_xml_string(msg.data) if ok else None, []
+        pts, wins = self.trajectory(self.home)
+        for a, b, kind in wins if ok else []:
+            tip = f'{self.st}_{"zivid_optical" if kind == "snapshot" else "ljx_laser"}'
+            T = np.array([fk(robot, tip, dict(zip(joints(self.st), q))) for q in SL.samples(pts, a, b, LIGHT_S)])
+            T[:, :3, 3] -= (self.stop_x(), 0.0, self.top)
+            self.poses.append(T)
+        self.shown, self.marks, self.wins = 0, [], []
+
+    def mark(self, ns, i, kind, frame, scale, rgba, pts=(), colors=()):
+        m = Marker(ns=f'{self.st}_{ns}', id=i, type=kind, action=Marker.ADD, frame_locked=True)
+        m.header.frame_id, m.pose.orientation.w = frame, 1.0
+        m.scale.x = m.scale.y = m.scale.z = float(scale)
+        m.color.r, m.color.g, m.color.b, m.color.a = (float(v) for v in rgba)
+        m.points = [Point(x=x, y=y, z=z) for x, y, z in np.asarray(pts, float).tolist()]
+        m.colors = [ColorRGBA(r=r, g=g, b=b, a=1.0) for r, g, b in np.asarray(colors, float).tolist()]
+        return m
+
+    def light_off(self):
+        return [Marker(ns=f'{self.st}_{ns}', id=0, action=Marker.DELETE) for ns in ('laser', 'laser_line', 'camera')]
+
+    def light_start(self, module_id, wins):
+        n = re.fullmatch(r'module_(\d+)', module_id)          # line_cycle's pallet: its TF frame moves with it
+        self.ride = f'pallet_{n.group(1)}' if n else None
+        self.scan_frame, self.scan_at = (self.ride, np.zeros(3)) if n else ('world', np.array([self.stop_x(), 0.0, self.top]))
+        self.wins = [(a, b, kind, T) for (a, b, kind), T in zip(wins, self.poses)]
+        self.done = [0] * len(self.wins)                     # how many of each sweep's lines are drawn
+        self.wipe(self.marks)                                # the surface scanned in the job before
+        self.marks = []
+
+    def wipe(self, ids):
+        self.proc.publish(MarkerArray(markers=self.light_off() + [Marker(ns=f'{self.st}_scan', id=i, action=Marker.DELETE) for i in ids]))
+
+    def light_end(self):
+        self.proc.publish(MarkerArray(markers=self.light_off()))
+        if self.ride:
+            threading.Timer(RIDE_S, self.wipe, (self.marks,)).start()
+            self.marks = []
+
+    def light(self, msg):
+        """The controller says where in the flight it is, 20 times a second. A picture must not stop a job."""
+        try:
+            t = msg.feedback.desired.time_from_start
+            self.draw_light(t.sec + t.nanosec * 1e-9)
+        except Exception as e:                               # noqa: BLE001
+            self.get_logger().error(f'laser line not drawn: {e!r}', once=True)
+
+    def draw_light(self, t):
+        watched = self.proc.get_subscription_count() > 0
+        ms, on = [], False
+        for k, (a, b, kind, T) in enumerate(self.wins):
+            if t < a:
+                break
+            if kind == 'snapshot':
+                if t < a + FLASH_S and watched:
+                    on = True
+                    ms.append(self.flash(T[0]))
+                continue
+            first, last = self.done[k], min(int((t - a) / LIGHT_S) + 1, len(T))
+            self.done[k] = last
+            if first == last or not watched:
+                continue
+            pts, rgb = [], []
+            for i in range(first, last):
+                u, z = SL.profile(self.surface, T[i])
+                seen = SL.in_range(z)
+                seen[1::2] = False                           # every second ray: 1 mm apart
+                p = SL.points(u[seen], z[seen] - 0.0004)     # 0.4 mm towards the laser, so the surface does not hide them
+                p = p @ T[i][:3, :3].T + T[i][:3, 3]
+                pts.append(p + self.scan_at)
+                rgb.append(SL.colour(p[:, 2]))
+            pts, rgb = np.vstack(pts), np.vstack(rgb)
+            if len(pts):
+                self.shown += 1
+                self.marks.append(self.shown)
+                ms.append(self.mark('scan', self.shown, Marker.POINTS, self.scan_frame, 0.0018, (1, 1, 1, 1), pts, rgb))
+            if t < b:
+                on = True
+                end = SL.points(u, np.minimum(z, SL.FAR))
+                fan = np.stack([np.zeros_like(end[1:]), end[:-1], end[1:]], axis=1).reshape(-1, 3)
+                lit = (z[:-1] < SL.FAR) & (z[1:] < SL.FAR) & (np.abs(end[1:, 2] - end[:-1, 2]) < 0.003)
+                line = SL.points(u, np.minimum(z, SL.FAR) - 0.0008)
+                laser = f'{self.st}_ljx_laser'
+                ms += [self.mark('laser', 0, Marker.TRIANGLE_LIST, laser, 1.0, (0.40, 0.25, 1.0, 0.35), fan),
+                       self.mark('laser_line', 0, Marker.LINE_LIST, laser, 0.0025, (0.80, 0.75, 1.0, 1.0),
+                                 np.stack([line[:-1][lit], line[1:][lit]], axis=1).reshape(-1, 3))]
+        if not on:
+            ms += self.light_off()
+        if watched:
+            self.proc.publish(MarkerArray(markers=ms))
+
+    def flash(self, T):
+        """The camera's light: its field of view, from the camera down to the module."""
+        z = SL.profile(self.surface, T, rays=3, slope=0.01)[1][1]
+        d = z if np.isfinite(z) else 0.6
+        c = [(sx * ZIVID_TAN[0] * d, sy * ZIVID_TAN[1] * d, d) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        return self.mark('camera', 0, Marker.TRIANGLE_LIST, f'{self.st}_zivid_optical', 1.0, (0.95, 0.97, 1.0, 0.30),
+                         [p for i in range(4) for p in ((0, 0, 0), c[i], c[(i + 1) % 4])])
 
     # -- S3b -> S4b: where the copper is ---------------------------------------------------------
     def send_report(self, module_id):
@@ -706,7 +832,7 @@ class Station(Node):
             gh.publish_feedback(fb)
             st = self.st
             if st in S3_STAGE:
-                ok, motion, process, msg = self.fly()
+                ok, motion, process, msg = self.fly(gh.request.module_id)
                 res.moves, res.fallbacks = len(self.plan['order']) + 1, 0
                 n_pts, bad = self.preflight_result
                 ok &= bad == 0
@@ -796,10 +922,13 @@ class Station(Node):
 
 
 def main():
-    st = sys.argv[1]
-    rest = [a for a in sys.argv[2:] if a != '--no-aim']
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('station')
+    ap.add_argument('--no-aim', action='store_true', help='s4b: weld at the taught points')
+    ap.add_argument('--module', type=Path, help='s3a/b/c: the module the drawn laser line lands on (as line_scene.py)')
+    a, rest = ap.parse_known_args()
     rclpy.init(args=rest)
-    n = Station(st, aimed='--no-aim' not in sys.argv)
+    n = Station(a.station, aimed=not a.no_aim, module=a.module)
     ex = MultiThreadedExecutor()
     ex.add_node(n)
     try:

@@ -24,13 +24,15 @@ One station per run: to try two, run the script twice (not "s4a | s5", which is 
 Robot stations (s1, s3*, s4*, s5) bring up that station exactly as the line runs it
 (line.launch.py stations:=<st> jobs:=true), with RViz showing the whole line's equipment, a pallet
 parked at the station with the module as it arrives there (and as it leaves, once the job is done),
-the parts the arm places (green, its planning scene) and, at S4b, the laser beam and the welds. Then the station's job runs
+the parts the arm places (green, its planning scene), at S4b the laser beam and the welds, and at S3 the
+scanner's laser line with the surface it has passed over, coloured by height. Then the station's job runs
 (--repeat N times) and prints the motion, process and wall time. RViz stays open until Ctrl-C,
 which stops everything this script started. --no-rviz runs headless and exits when done.
 
 The inspection stations' scans and detection (s2, s3* --scan) are Phase 1's defectgen, run in the
 venv with the frozen sensor models: heavy (a few minutes and up to ~8 GB). On the line itself the S3
-arms fly their real paths, but nothing is scanned there yet (see WORKFLOW.md, Phase 3).
+arms fly their real paths and RViz draws their laser on a clean module, but no scan is taken or judged
+there yet (see WORKFLOW.md, Phase 3).
 
 Every process runs under a memory cap (--mem, default 10G), in its own process group, and writes
 its log to data/stations/<station>/. Set --domain to keep away from another ROS run (default 77).

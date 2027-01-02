@@ -135,8 +135,10 @@ def rviz_config(stations):
         text = (_share('motobat_description') / 'urdf/line_layout.xacro').read_text()
         m = re.search(rf'name="{stations[0]}_datum_x"\s+value="([-\d.]+)"', text)
         if m:
+            near = stations[0].startswith('s3')         # the laser line on the module is the thing to see there
             cfg['Visualization Manager']['Views']['Current'].update(
-                {'Distance': 2.6, 'Focal Point': {'X': float(m.group(1)), 'Y': -0.2, 'Z': 1.05}, 'Pitch': 0.45, 'Yaw': 1.25})
+                {'Distance': 1.5 if near else 2.6, 'Focal Point': {'X': float(m.group(1)), 'Y': 0.0 if near else -0.2, 'Z': 1.05},
+                 'Pitch': 0.55 if near else 0.45, 'Yaw': 1.25})
     out = Path.home() / '.cache/motobat/line/line.rviz'
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(yaml.safe_dump(cfg, sort_keys=False))
@@ -146,10 +148,13 @@ def rviz_config(stations):
 def _launch(context):
     stations = [s.strip() for s in LaunchConfiguration('stations').perform(context).split(',') if s.strip()]
     nodes = [n for st in stations if st not in NO_ARM for n in station_nodes(st)]
+    module = LaunchConfiguration('module').perform(context)
     if LaunchConfiguration('jobs').perform(context) == 'true':
         nodes += [Node(package='motobat_coordination', executable='station_server.py',
                        # S4b aims its welds from S3b's report; started without S3b it uses the taught points
-                       arguments=[st] + (['--no-aim'] if st == 's4b' and 's3b' not in stations else []),
+                       # the S3 arms' laser line is drawn on the module that RViz shows
+                       arguments=[st] + (['--no-aim'] if st == 's4b' and 's3b' not in stations else [])
+                       + (['--module', module] if module and st.startswith('s3') else []),
                        name=f'{st}_station_server', output='log') for st in stations]
     if LaunchConfiguration('rviz').perform(context) == 'true':
         # line.rviz: one robot model and one planning scene (the parts it places) per station, plus
@@ -158,7 +163,6 @@ def _launch(context):
         # description is on /<st>/robot_description, not /robot_description.)
         # The planning-scene boxes are drawn half see-through so the module meshes show inside them.
         park = LaunchConfiguration('park').perform(context)
-        module = LaunchConfiguration('module').perform(context)
         nodes.append(Node(package='motobat_bringup', executable='line_scene.py', output='log',
                           arguments=(['--stops', park] if park else []) + (['--module', module] if module else [])))
         nodes.append(Node(package='rviz2', executable='rviz2', output='log',

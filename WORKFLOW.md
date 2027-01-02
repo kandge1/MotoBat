@@ -635,7 +635,9 @@ python3 tools/station.py line --pallets 2         # all eight stops, pallets ind
 # and in green, half see-through, the parts its planning scene holds. S4b draws the beam and the welds.
 # The module is a clean defectgen module (data/stations/module_clean, made once, ~20 s) cut to ~22k
 # triangles for display by tools/module_meshes.py; scanning always uses the full meshes.
-# The S3 flights are motion only: their scans and detection are defectgen's (--scan), offline.
+# S3 draws the scanner's laser line on the module and colours the surface it has passed over by height (blue up to
+# 94 mm, green to red from there to 106 mm). The arm scans only what the fixed gates before it miss, so the middle of
+# the top stays bare. This is a picture of a clean module: real scans and detection are defectgen's (--scan), offline.
 
 # One station alone, in RViz (Terminal 1), then its check (Terminal 2, PASS/FAIL at the end):
 ros2 launch motobat_gp7_moveit_config demo.launch.py            # S1 GP7 (use_rviz:=false headless)

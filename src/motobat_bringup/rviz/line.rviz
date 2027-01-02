@@ -42,7 +42,7 @@ Visualization Manager:
       Value: true
     - Class: rviz_default_plugins/MarkerArray
       Enabled: true
-      Name: Process (S4b laser beam and welds)
+      Name: Process (S3 laser line and scan, weld lasers, welds)
       Namespaces: {}
       Topic:
         Depth: 50
